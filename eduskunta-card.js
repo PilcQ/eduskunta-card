@@ -7,7 +7,7 @@
  * - custom:eduskunta-chamber-card  the latest plenary vote of the whole chamber
  */
 
-const CARD_VERSION = "0.1.1";
+const CARD_VERSION = "0.1.2";
 const DOMAIN = "eduskunta";
 
 export const BALLOT_COLORS = {
@@ -134,6 +134,28 @@ export function discover(hass, deviceId) {
   return found;
 }
 
+const MATTER_URL = "https://www.eduskunta.fi/asiat-ja-aanestykset/valtiopaivaasiat/";
+const MEMBER_URL = "https://www.eduskunta.fi/kansanedustajat-ja-toimielimet/kansanedustajat/";
+
+/** Link to a matter's page on eduskunta.fi, from the integration's attribute or the Finnish id. */
+export function matterUrl(attrs) {
+  if (attrs?.matter_url) return attrs.matter_url;
+  const matter = attrs?.matter;
+  return matter && / vp$/.test(matter) ? MATTER_URL + encodeURIComponent(matter) : null;
+}
+
+export function memberUrl(attrs) {
+  if (attrs?.profile_url) return attrs.profile_url;
+  return attrs?.member_id ? MEMBER_URL + encodeURIComponent(attrs.member_id) : null;
+}
+
+/** Escaped text, wrapped in a link that opens in a new tab when a URL is known. */
+export function link(text, url) {
+  const body = esc(text);
+  if (!url || !/^https:\/\//.test(url)) return body;
+  return `<a class="link" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${body}</a>`;
+}
+
 function num(state) {
   const n = Number(state?.state);
   return state && state.state !== "unknown" && state.state !== "unavailable" && !Number.isNaN(n)
@@ -185,6 +207,10 @@ const STYLE = `
   .recent { font-size: 0.85em; display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; }
   .recent .r { font-weight: 600; text-align: right; }
   .empty { color: var(--secondary-text-color); }
+  a.link { color: var(--primary-color, #03a9f4); text-decoration: none; }
+  a.link:hover { text-decoration: underline; }
+  .title a.link { color: inherit; }
+  .chip a.link { color: inherit; }
 `;
 
 class EduskuntaBase extends HTMLElement {
@@ -218,6 +244,10 @@ class EduskuntaBase extends HTMLElement {
     this.shadowRoot.innerHTML = `<style>${STYLE}</style><ha-card>${html}</ha-card>`;
     this.shadowRoot.querySelectorAll("[data-entity]").forEach((el) => {
       el.addEventListener("click", () => this._moreInfo(el.dataset.entity));
+    });
+    // A link opens the page on eduskunta.fi, not the entity dialog underneath it.
+    this.shadowRoot.querySelectorAll("a.link").forEach((el) => {
+      el.addEventListener("click", (ev) => ev.stopPropagation());
     });
   }
 }
@@ -276,7 +306,7 @@ class EduskuntaMemberCard extends EduskuntaBase {
     if (a.deviated === true) chips.push(`<span class="chip warn">${esc(t(l, "against_group"))}</span>`);
     else if (a.deviated === false) chips.push(`<span class="chip ok">${esc(t(l, "with_group"))}</span>`);
     if (a.result) chips.push(`<span class="chip">${esc(a.result)}</span>`);
-    if (a.matter) chips.push(`<span class="chip">${esc(a.matter)}</span>`);
+    if (a.matter) chips.push(`<span class="chip">${link(a.matter, matterUrl(a))}</span>`);
 
     const avg = att?.attributes?.chamber_average;
     const stats = [
@@ -299,11 +329,11 @@ class EduskuntaMemberCard extends EduskuntaBase {
 
     this._paint(`
       <div class="header">
-        <div><div class="title">${esc(name)}</div><div class="sub">${esc(sub)}</div></div>
+        <div><div class="title">${link(name, memberUrl(ga))}</div><div class="sub">${esc(sub)}</div></div>
         <span class="ballot" style="background:${color}" data-entity="${esc(ents.latest_ballot)}">${esc(b && STRINGS.en[b] ? t(l, b) : "–")}</span>
       </div>
       <div class="vote" data-entity="${esc(ents.latest_ballot)}">
-        <div class="item">${esc(a.item || a.title || "")}</div>
+        <div class="item">${link(a.item || a.title || "", matterUrl(a))}</div>
         <div class="what">${esc(a.title || "")}${a.start ? ` · ${esc(date(l, a.start))}` : ""}</div>
         <div class="chips">${chips.join("")}</div>
       </div>
@@ -350,7 +380,7 @@ class EduskuntaChamberCard extends EduskuntaBase {
       .join("");
     const chips = [];
     if (close?.state === "on") chips.push(`<span class="chip warn" data-entity="${esc(ents.close_vote)}">${esc(t(l, "close"))} · ${esc(t(l, "margin", { m: a.margin }))}</span>`);
-    if (a.matter) chips.push(`<span class="chip">${esc(a.matter)}</span>`);
+    if (a.matter) chips.push(`<span class="chip">${link(a.matter, matterUrl(a))}</span>`);
     if (a.stage) chips.push(`<span class="chip">${esc(a.stage)}</span>`);
 
     const groups =
@@ -362,7 +392,7 @@ class EduskuntaChamberCard extends EduskuntaBase {
     const recent =
       this._config.show_recent !== false && (a.recent || []).length
         ? `<div class="section"><div class="label">${esc(t(l, "recent"))}</div><div class="recent">${a.recent
-            .map((r) => `<div>${esc(r.title || r.vote_id)}</div><div class="r">${esc(r.result)}</div>`)
+            .map((r) => `<div>${link(r.title || r.vote_id, matterUrl(r))}</div><div class="r">${esc(r.result)}</div>`)
             .join("")}</div></div>`
         : "";
 
@@ -373,7 +403,7 @@ class EduskuntaChamberCard extends EduskuntaBase {
         <span class="result" data-entity="${esc(ents.latest_vote)}">${esc(vote?.state ?? "–")}</span>
       </div>
       <div class="vote" data-entity="${esc(ents.latest_vote)}">
-        <div class="item">${esc(a.item || "")}</div>
+        <div class="item">${link(a.item || "", matterUrl(a))}</div>
         <div class="what">${esc(a.title || "")}</div>
         <div class="chips">${chips.join("")}</div>
       </div>

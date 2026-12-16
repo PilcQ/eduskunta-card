@@ -24,6 +24,7 @@ Dashboard cards for the [Eduskunta](https://github.com/PilcQ/ha-eduskunta) integ
 ### Member of parliament: `custom:eduskunta-member-card`
 
 - The latest ballot as a coloured chip: green Yes, red No, yellow Blank, grey Absent.
+- The MP's name links to their profile on eduskunta.fi, and the vote's topic to the matter's page there.
 - The topic, matter and result of that vote, and a warning when the MP voted against their own group.
 - Attendance over 12 months next to the chamber average, attendance over the electoral term and the party-line deviation rate.
 - The term's Yes / No / Blank / Absent distribution as a bar.
@@ -43,6 +44,7 @@ show_committees: true
 - A Close vote badge when the margin is under the integration's threshold.
 - Each parliamentary group's majority as a coloured tile.
 - The five previous votes.
+- Every topic links straight to the matter's page on eduskunta.fi.
 
 ```yaml
 type: custom:eduskunta-chamber-card

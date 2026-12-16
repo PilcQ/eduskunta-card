@@ -51,6 +51,7 @@ function hassFixture({ ballot = "no", deviated = true, close = "on" } = {}) {
         state: "Kansallisen kokoomuksen eduskuntaryhmä",
         attributes: {
           electoral_district: "Savo-Karjalan vaalipiiri",
+          profile_url: "https://www.eduskunta.fi/kansanedustajat-ja-toimielimet/kansanedustajat/1432",
           committees: [{ name: "Valtiovarainvaliokunta", role: "Jäsen" }],
         },
       },
@@ -70,7 +71,10 @@ function hassFixture({ ballot = "no", deviated = true, close = "on" } = {}) {
           absent: 12,
           margin: 59,
           groups: { kok: { name: "Kokoomus", majority: "yes" }, sd: { name: "SDP", majority: "no" } },
-          recent: [{ vote_id: "2026-133-40", title: "Edellinen", result: "100–80" }],
+          matter: "HE 280/2026 vp",
+          recent: [
+            { vote_id: "2026-133-40", title: "Edellinen", result: "100–80", matter_url: "https://www.eduskunta.fi/asiat-ja-aanestykset/valtiopaivaasiat/HE%2079%2F2026%20vp" },
+          ],
         },
       },
       "binary_sensor.ek_close": { state: close, attributes: {} },
@@ -141,4 +145,26 @@ test("escapes text from attributes", () => {
   card.setConfig({});
   card.hass = hass;
   assert.doesNotMatch(card.shadowRoot.innerHTML, /<img/);
+});
+
+test("titles link to eduskunta.fi", () => {
+  const member = document.createElement("eduskunta-member-card");
+  member.setConfig({});
+  member.hass = hassFixture();
+  const m = member.shadowRoot.innerHTML;
+  assert.match(m, /href="https:\/\/www\.eduskunta\.fi\/asiat-ja-aanestykset\/valtiopaivaasiat\/HE%20280%2F2026%20vp"/);
+  assert.match(m, /href="https:\/\/www\.eduskunta\.fi\/kansanedustajat-ja-toimielimet\/kansanedustajat\/1432"[^>]*>Marko Kilpi</);
+  assert.match(m, /target="_blank" rel="noopener noreferrer"/);
+
+  const chamber = document.createElement("eduskunta-chamber-card");
+  chamber.setConfig({});
+  chamber.hass = hassFixture();
+  const c = chamber.shadowRoot.innerHTML;
+  assert.match(c, /HE%20280%2F2026%20vp"[^>]*>Kalastuslaki</);
+  assert.match(c, /HE%2079%2F2026%20vp"[^>]*>Edellinen</);
+});
+
+test("link refuses non-https urls", () => {
+  assert.equal(mod.link("x", "javascript:alert(1)"), "x");
+  assert.equal(mod.matterUrl({ matter: "RP 1/2026 rd" }), null);
 });
