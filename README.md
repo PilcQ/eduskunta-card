@@ -14,6 +14,9 @@
 
 Dashboard cards for the [Eduskunta](https://github.com/PilcQ/ha-eduskunta) integration, which follows members of the Parliament of Finland in Home Assistant.
 
+<p align="center"><img src="https://raw.githubusercontent.com/PilcQ/eduskunta-card/main/images/cards.png" alt="Eduskunta member card and chamber card" width="820"></p>
+<p align="center"><sub>Member card (left) and chamber card (right), with example data.</sub></p>
+
 > 🇫🇮 **Suomeksi:** Kortit Eduskunta-integraatiolle: kansanedustajan kortti (viimeisin äänestys, läsnäolo, ryhmäkuripoikkeamat, valiokunnat) ja koko salin kortti (viimeisin äänestys, tiukka äänestys, ryhmien kannat). Teksti suomeksi, ruotsiksi ja englanniksi.
 
 ## Cards
