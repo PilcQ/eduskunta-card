@@ -7,7 +7,7 @@
  * - custom:eduskunta-chamber-card  the latest plenary vote of the whole chamber
  */
 
-const CARD_VERSION = "0.1.3";
+const CARD_VERSION = "0.1.4";
 const DOMAIN = "eduskunta";
 
 export const BALLOT_COLORS = {
@@ -188,15 +188,93 @@ function num(state) {
     : null;
 }
 
-function pct(n) {
-  return n == null ? "–" : `${n.toLocaleString(undefined, { maximumFractionDigits: 1 })} %`;
+// Default locale per home country (Settings > System > General > Country).
+const COUNTRY_LOCALES = {
+  FI: "fi-FI", AX: "sv-AX", SE: "sv-SE", NO: "nb-NO", DK: "da-DK", IS: "is-IS",
+  EE: "et-EE", DE: "de-DE", AT: "de-AT", CH: "de-CH", NL: "nl-NL", BE: "nl-BE",
+  FR: "fr-FR", ES: "es-ES", IT: "it-IT", PL: "pl-PL", GB: "en-GB", IE: "en-IE",
+  US: "en-US", CA: "en-CA", AU: "en-AU",
+};
+
+function supported(locale) {
+  try {
+    return Intl.DateTimeFormat.supportedLocalesOf([locale]).length > 0;
+  } catch (_e) {
+    return false;
+  }
 }
 
-function date(l, iso) {
+/**
+ * Locale used for "Use language setting" formats. Combines the user's
+ * language with the Home Assistant home country so that e.g. an English UI
+ * in Finland shows 15.12.2026 like Finns expect, not 12/15/2026.
+ */
+export function regionLocale(hass) {
+  const language = hass?.locale?.language || hass?.language || "en";
+  const country = String(hass?.config?.country || "").toUpperCase();
+  if (!country) return language;
+  const base = language.split("-")[0];
+  const native = COUNTRY_LOCALES[country];
+  // Use the country's own conventions when the language is spoken there
+  // or is English (used as a lingua franca), otherwise language-COUNTRY.
+  if (native && (base === "en" || native.startsWith(`${base}-`))) return native;
+  if (native && base === "sv" && country === "FI") return "sv-FI";
+  const combined = `${base}-${country}`;
+  return supported(combined) ? combined : language;
+}
+
+/** Locale for dates honoring the profile's Date format setting. */
+function dateLocale(hass) {
+  const f = hass?.locale?.date_format;
+  if (f === "system") return undefined;
+  return regionLocale(hass);
+}
+
+/** Locale for numbers honoring the profile's Number format setting. */
+function numberLocale(hass) {
+  switch (hass?.locale?.number_format) {
+    case "comma_decimal": return "en-US";
+    case "decimal_comma": return "de-DE";
+    case "space_comma": return "fr-FR";
+    case "system": return undefined;
+    case "none": return "en-US";
+    default: return regionLocale(hass);
+  }
+}
+
+export function formatNumber(hass, n, digits = 1) {
+  if (n == null || Number.isNaN(Number(n))) return "–";
+  return Number(n).toLocaleString(numberLocale(hass), {
+    maximumFractionDigits: digits,
+    useGrouping: hass?.locale?.number_format !== "none",
+  });
+}
+
+export function pct(hass, n) {
+  return n == null ? "–" : `${formatNumber(hass, n)} %`;
+}
+
+export function formatDateTime(hass, iso) {
   if (!iso) return "";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleString(l, { day: "numeric", month: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  const loc = dateLocale(hass);
+  const tf = hass?.locale?.time_format;
+  const hour12 = tf === "12" ? true : tf === "24" ? false : undefined;
+  const timeZone = hass?.locale?.time_zone === "server" && hass?.config?.time_zone ? hass.config.time_zone : undefined;
+  const opts = { timeZone };
+  const dateParts = new Intl.DateTimeFormat(loc, { ...opts, day: "numeric", month: "numeric", year: "numeric" }).formatToParts(d);
+  const time = new Intl.DateTimeFormat(loc, { ...opts, hour: "2-digit", minute: "2-digit", hour12 }).format(d);
+  const order = { DMY: ["day", "month", "year"], MDY: ["month", "day", "year"], YMD: ["year", "month", "day"] }[hass?.locale?.date_format];
+  let dateText;
+  if (order) {
+    const get = (type) => dateParts.find((p) => p.type === type)?.value ?? "";
+    const sep = (dateParts.find((p) => p.type === "literal")?.value ?? ".").trim() || " ";
+    dateText = order.map(get).join(sep);
+  } else {
+    dateText = dateParts.map((p) => p.value).join("");
+  }
+  return `${dateText} ${time}`;
 }
 
 const STYLE = `
@@ -282,7 +360,7 @@ class EduskuntaBase extends HTMLElement {
   }
 }
 
-export function distributionBar(l, attrs) {
+export function distributionBar(l, attrs, hass) {
   const parts = ["yes", "no", "blank", "absent"]
     .map((b) => ({ b, v: Number(attrs?.[`${b}_share`]) || 0 }))
     .filter((p) => p.v > 0);
@@ -291,7 +369,7 @@ export function distributionBar(l, attrs) {
     .map((p) => `<div style="width:${p.v}%;background:${BALLOT_COLORS[p.b]}"></div>`)
     .join("");
   const legend = parts
-    .map((p) => `<span><span class="dot" style="background:${BALLOT_COLORS[p.b]}"></span>${esc(t(l, p.b))} ${pct(p.v)}</span>`)
+    .map((p) => `<span><span class="dot" style="background:${BALLOT_COLORS[p.b]}"></span>${esc(t(l, p.b))} ${pct(hass, p.v)}</span>`)
     .join("");
   return `<div class="bar">${bar}</div><div class="legend">${legend}</div>`;
 }
@@ -340,9 +418,9 @@ class EduskuntaMemberCard extends EduskuntaBase {
 
     const avg = att?.attributes?.chamber_average;
     const stats = [
-      [ents.attendance_12m, pct(num(att)), t(l, "attendance_12m") + (avg != null ? ` (${t(l, "chamber_avg", { v: avg })})` : "")],
-      [ents.attendance_term, pct(num(term)), t(l, "attendance_term")],
-      [ents.party_line_deviation, pct(num(dev)), t(l, "deviation")],
+      [ents.attendance_12m, pct(this._hass, num(att)), t(l, "attendance_12m") + (avg != null ? ` (${t(l, "chamber_avg", { v: formatNumber(this._hass, avg) })})` : "")],
+      [ents.attendance_term, pct(this._hass, num(term)), t(l, "attendance_term")],
+      [ents.party_line_deviation, pct(this._hass, num(dev)), t(l, "deviation")],
     ]
       .map(([e, v, lbl]) => `<div class="stat" data-entity="${esc(e)}"><div class="v">${esc(v)}</div><div class="l">${esc(lbl)}</div></div>`)
       .join("");
@@ -368,11 +446,11 @@ class EduskuntaMemberCard extends EduskuntaBase {
       </div>
       <div class="vote" data-entity="${esc(ents.latest_ballot)}">
         <div class="item">${link(a.item || a.title || "", matterUrl(a))}</div>
-        <div class="what">${esc(a.title || "")}${a.start ? ` · ${esc(date(l, a.start))}` : ""}</div>
+        <div class="what">${esc(a.title || "")}${a.start ? ` · ${esc(formatDateTime(this._hass, a.start))}` : ""}</div>
         <div class="chips">${chips.join("")}</div>
       </div>
       <div class="stats">${stats}</div>
-      ${this._config.show_distribution !== false ? `<div class="section" data-entity="${esc(ents.attendance_term)}"><div class="label">${esc(t(l, "term_votes"))}</div>${distributionBar(l, term?.attributes)}</div>` : ""}
+      ${this._config.show_distribution !== false ? `<div class="section" data-entity="${esc(ents.attendance_term)}"><div class="label">${esc(t(l, "term_votes"))}</div>${distributionBar(l, term?.attributes, this._hass)}</div>` : ""}
       ${committees}
       ${actions}
       ${history}
@@ -434,7 +512,7 @@ class EduskuntaChamberCard extends EduskuntaBase {
     this._paint(`
       <div class="header">
         <div><div class="title">${esc(this._config.title ?? t(l, "chamber"))}</div>
-        <div class="sub">${esc(t(l, "latest"))}${a.start ? ` · ${esc(date(l, a.start))}` : ""}</div></div>
+        <div class="sub">${esc(t(l, "latest"))}${a.start ? ` · ${esc(formatDateTime(this._hass, a.start))}` : ""}</div></div>
         <span class="result" data-entity="${esc(ents.latest_vote)}">${esc(vote?.state ?? "–")}</span>
       </div>
       <div class="vote" data-entity="${esc(ents.latest_vote)}">

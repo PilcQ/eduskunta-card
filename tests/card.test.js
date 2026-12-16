@@ -198,3 +198,26 @@ test("member card shows the email button", () => {
   card.setConfig({ show_email: false });
   assert.doesNotMatch(card.shadowRoot.innerHTML, /mailto:/);
 });
+
+const ISO = "2026-12-15T10:31:00+02:00";
+const loc = (locale, country = "FI") => ({ locale: { time_zone: "server", ...locale }, config: { country, time_zone: "Europe/Helsinki" } });
+
+test("dates follow the home country, not just the language", () => {
+  assert.equal(mod.formatDateTime(loc({ language: "fi", date_format: "language" }), ISO), "15.12.2026 10.31");
+  assert.equal(mod.formatDateTime(loc({ language: "en", date_format: "language" }), ISO), "15.12.2026 10.31");
+  assert.match(mod.formatDateTime(loc({ language: "sv", date_format: "language" }), ISO), /^15\.12\.2026/);
+  assert.match(mod.formatDateTime(loc({ language: "en", date_format: "language" }, "US"), ISO), /^12\/15\/2026/);
+});
+
+test("profile date and time format settings win", () => {
+  assert.match(mod.formatDateTime(loc({ language: "fi", date_format: "YMD" }), ISO), /^2026\.12\.15/);
+  assert.match(mod.formatDateTime(loc({ language: "fi", date_format: "MDY" }), ISO), /^12\.15\.2026/);
+  assert.match(mod.formatDateTime(loc({ language: "en", date_format: "DMY" }, "US"), ISO), /^15\/12\/2026/);
+  assert.match(mod.formatDateTime(loc({ language: "en", time_format: "12" }, "US"), ISO), /10:31\s?AM$/);
+});
+
+test("numbers follow number format", () => {
+  assert.equal(mod.pct(loc({ language: "en", number_format: "language" }), 93.94), "93,9 %");
+  assert.equal(mod.pct(loc({ language: "fi", number_format: "comma_decimal" }), 93.94), "93.9 %");
+  assert.equal(mod.pct(loc({ language: "fi" }), null), "–");
+});

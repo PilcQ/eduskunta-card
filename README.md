@@ -56,6 +56,8 @@ show_recent: true
 
 Both cards find the integration's entities by themselves, have a visual editor, and open the entity's history when you click a value.
 
+Dates, times and numbers follow your Home Assistant settings: the **Date format**, **Time format** and **Number format** in your user profile, and the home **Country** under Settings → System → General. With the default "use language setting", a Finnish home shows `15.12.2026 10.31` and `93,9 %`, also when the interface language is English.
+
 ## Installation
 
 > **Already included:** the Eduskunta integration bundles these cards and registers them for you. Install this repository separately only if you want a newer card version before the next integration release.
