@@ -1,0 +1,81 @@
+# Eduskunta Cards
+
+[![Validate](https://github.com/PilcQ/eduskunta-card/actions/workflows/validate.yml/badge.svg)](https://github.com/PilcQ/eduskunta-card/actions/workflows/validate.yml)
+[![Tests](https://github.com/PilcQ/eduskunta-card/actions/workflows/tests.yml/badge.svg)](https://github.com/PilcQ/eduskunta-card/actions/workflows/tests.yml)
+[![Marketplace](https://img.shields.io/badge/Home%20Assistant-Marketplace-41BDF5.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=PilcQ&repository=eduskunta-card&category=plugin)
+[![Release](https://img.shields.io/github/v/release/PilcQ/eduskunta-card)](https://github.com/PilcQ/eduskunta-card/releases)
+[![License](https://img.shields.io/github/license/PilcQ/eduskunta-card)](LICENSE)
+[![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2025.3%2B-41BDF5?logo=homeassistant&logoColor=white)](https://www.home-assistant.io/)
+[![Installations (integration)](https://img.shields.io/badge/dynamic/json?color=41BDF5&logo=home-assistant&label=installations%20%28integration%29&query=%24.eduskunta.total&url=https%3A%2F%2Fanalytics.home-assistant.io%2Fcustom_integrations.json)](https://analytics.home-assistant.io/)
+[![Last commit](https://img.shields.io/github/last-commit/PilcQ/eduskunta-card)](https://github.com/PilcQ/eduskunta-card/commits/main)
+[![Issues](https://img.shields.io/github/issues/PilcQ/eduskunta-card)](https://github.com/PilcQ/eduskunta-card/issues)
+[![Stars](https://img.shields.io/github/stars/PilcQ/eduskunta-card?style=flat)](https://github.com/PilcQ/eduskunta-card/stargazers)
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-pilcq-FFDD00?logo=buymeacoffee&logoColor=black)](https://www.buymeacoffee.com/pilcq)
+
+Dashboard cards for the [Eduskunta](https://github.com/PilcQ/ha-eduskunta) integration, which follows members of the Parliament of Finland in Home Assistant.
+
+> 🇫🇮 **Suomeksi:** Kortit Eduskunta-integraatiolle: kansanedustajan kortti (viimeisin äänestys, läsnäolo, ryhmäkuripoikkeamat, valiokunnat) ja koko salin kortti (viimeisin äänestys, tiukka äänestys, ryhmien kannat). Teksti suomeksi, ruotsiksi ja englanniksi.
+
+## Cards
+
+### Member of parliament: `custom:eduskunta-member-card`
+
+- The latest ballot as a coloured chip: green Yes, red No, yellow Blank, grey Absent.
+- The topic, matter and result of that vote, and a warning when the MP voted against their own group.
+- Attendance over 12 months next to the chamber average, attendance over the electoral term and the party-line deviation rate.
+- The term's Yes / No / Blank / Absent distribution as a bar.
+- Current committees.
+
+```yaml
+type: custom:eduskunta-member-card
+device_id: <the MP's device>   # optional, defaults to the first followed MP
+title: My MP                   # optional
+show_distribution: true
+show_committees: true
+```
+
+### Whole chamber: `custom:eduskunta-chamber-card`
+
+- The latest result in large type, for example `123–64`, with a Yes / No / Blank / Absent bar.
+- A Close vote badge when the margin is under the integration's threshold.
+- Each parliamentary group's majority as a coloured tile.
+- The five previous votes.
+
+```yaml
+type: custom:eduskunta-chamber-card
+show_groups: true
+show_recent: true
+```
+
+Both cards find the integration's entities by themselves, have a visual editor, and open the entity's history when you click a value.
+
+## Installation
+
+> **Already included:** the Eduskunta integration bundles these cards and registers them for you. Install this repository separately only if you want a newer card version before the next integration release.
+
+### Marketplace
+
+[![Open your Home Assistant instance and open this repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=PilcQ&repository=eduskunta-card&category=plugin)
+
+1. Install the [Eduskunta integration](https://github.com/PilcQ/ha-eduskunta) first.
+2. Click the button above, or open **Settings → Marketplace** and search for **Eduskunta Cards**.
+
+### Manual
+
+Copy `eduskunta-card.js` to `config/www/` and add `/local/eduskunta-card.js` as a JavaScript module under **Settings → Dashboards → Resources**.
+
+## Development
+
+```bash
+npm ci
+npm test
+```
+
+## Support
+
+If these cards are useful to you, you can support their development:
+
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-pilcq-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=black)](https://www.buymeacoffee.com/pilcq)
+
+- Questions and bugs: [GitHub issues](https://github.com/PilcQ/eduskunta-card/issues)
+- Data: [Eduskunta open data API](https://api.eduskunta.fi/). Not affiliated with the Parliament of Finland.

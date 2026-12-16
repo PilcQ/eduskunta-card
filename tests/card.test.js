@@ -1,0 +1,144 @@
+import { test, before } from "node:test";
+import assert from "node:assert/strict";
+import { Window } from "happy-dom";
+
+let mod;
+const win = new Window();
+
+before(async () => {
+  for (const key of ["HTMLElement", "customElements", "document", "CustomEvent"]) {
+    globalThis[key] = win[key];
+  }
+  globalThis.window = win;
+  mod = await import("../eduskunta-card.js");
+});
+
+const reg = (entity_id, translation_key, device_id) => ({
+  entity_id,
+  translation_key,
+  platform: "eduskunta",
+  device_id,
+});
+
+function hassFixture({ ballot = "no", deviated = true, close = "on" } = {}) {
+  return {
+    language: "fi",
+    locale: { language: "fi" },
+    devices: { mp: { name: "Marko Kilpi" }, ch: { name: "Eduskunta" } },
+    entities: {
+      "sensor.kilpi_latest": reg("sensor.kilpi_latest", "latest_ballot", "mp"),
+      "sensor.kilpi_group": reg("sensor.kilpi_group", "parliamentary_group", "mp"),
+      "sensor.kilpi_att": reg("sensor.kilpi_att", "attendance_12m", "mp"),
+      "sensor.kilpi_term": reg("sensor.kilpi_term", "attendance_term", "mp"),
+      "sensor.kilpi_dev": reg("sensor.kilpi_dev", "party_line_deviation", "mp"),
+      "sensor.ek_latest": reg("sensor.ek_latest", "latest_vote", "ch"),
+      "binary_sensor.ek_close": reg("binary_sensor.ek_close", "close_vote", "ch"),
+      "sensor.other": { entity_id: "sensor.other", platform: "met", device_id: "x" },
+    },
+    states: {
+      "sensor.kilpi_latest": {
+        state: ballot,
+        attributes: {
+          item: "Hallituksen esitys kalastuslain muuttamisesta",
+          title: "Lakiehdotuksen hyväksyminen JAA / hylkääminen EI",
+          start: "2026-12-15T10:31:42+02:00",
+          result: "123–64",
+          matter: "HE 280/2026 vp",
+          deviated,
+        },
+      },
+      "sensor.kilpi_group": {
+        state: "Kansallisen kokoomuksen eduskuntaryhmä",
+        attributes: {
+          electoral_district: "Savo-Karjalan vaalipiiri",
+          committees: [{ name: "Valtiovarainvaliokunta", role: "Jäsen" }],
+        },
+      },
+      "sensor.kilpi_att": { state: "91.5", attributes: { chamber_average: 88.2, history_complete: true } },
+      "sensor.kilpi_term": {
+        state: "66.0",
+        attributes: { yes_share: 44.6, no_share: 19.7, blank_share: 1.7, absent_share: 34.0 },
+      },
+      "sensor.kilpi_dev": { state: "2.5", attributes: {} },
+      "sensor.ek_latest": {
+        state: "123–64",
+        attributes: {
+          item: "Kalastuslaki",
+          yes: 123,
+          no: 64,
+          blank: 0,
+          absent: 12,
+          margin: 59,
+          groups: { kok: { name: "Kokoomus", majority: "yes" }, sd: { name: "SDP", majority: "no" } },
+          recent: [{ vote_id: "2026-133-40", title: "Edellinen", result: "100–80" }],
+        },
+      },
+      "binary_sensor.ek_close": { state: close, attributes: {} },
+    },
+  };
+}
+
+test("findDevices separates chamber and members", () => {
+  const found = mod.findDevices(hassFixture());
+  assert.equal(found.chamber, "ch");
+  assert.deepEqual(found.members, ["mp"]);
+});
+
+test("discover maps translation keys", () => {
+  const ents = mod.discover(hassFixture(), "mp");
+  assert.equal(ents.latest_ballot, "sensor.kilpi_latest");
+  assert.equal(ents.sensor, undefined);
+});
+
+test("language falls back to English", () => {
+  assert.equal(mod.lang({ language: "de" }), "en");
+  assert.equal(mod.t("fi", "chamber_avg", { v: 88 }), "ka. 88 %");
+});
+
+test("member card shows ballot, deviation and committees", () => {
+  const card = document.createElement("eduskunta-member-card");
+  card.setConfig({});
+  card.hass = hassFixture();
+  const html = card.shadowRoot.innerHTML;
+  assert.match(html, /Marko Kilpi/);
+  assert.match(html, />Ei</);
+  assert.match(html, /Omaa ryhmää vastaan/);
+  assert.match(html, /Valtiovarainvaliokunta/);
+  assert.match(html, /ka\. 88.2 %/);
+});
+
+test("member card with group", () => {
+  const card = document.createElement("eduskunta-member-card");
+  card.setConfig({ device_id: "mp", show_committees: false });
+  card.hass = hassFixture({ ballot: "yes", deviated: false });
+  const html = card.shadowRoot.innerHTML;
+  assert.match(html, /Ryhmän mukana/);
+  assert.doesNotMatch(html, /Valtiovarainvaliokunta/);
+});
+
+test("chamber card shows result, close vote and groups", () => {
+  const card = document.createElement("eduskunta-chamber-card");
+  card.setConfig({});
+  card.hass = hassFixture();
+  const html = card.shadowRoot.innerHTML;
+  assert.match(html, /123–64/);
+  assert.match(html, /Tiukka äänestys/);
+  assert.match(html, />kok</);
+  assert.match(html, /Edellinen/);
+});
+
+test("member card without devices explains what to do", () => {
+  const card = document.createElement("eduskunta-member-card");
+  card.setConfig({});
+  card.hass = { language: "en", entities: {}, states: {} };
+  assert.match(card.shadowRoot.innerHTML, /No Eduskunta member found/);
+});
+
+test("escapes text from attributes", () => {
+  const hass = hassFixture();
+  hass.states["sensor.kilpi_latest"].attributes.item = "<img src=x onerror=alert(1)>";
+  const card = document.createElement("eduskunta-member-card");
+  card.setConfig({});
+  card.hass = hass;
+  assert.doesNotMatch(card.shadowRoot.innerHTML, /<img/);
+});

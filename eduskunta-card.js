@@ -1,0 +1,472 @@
+/**
+ * Eduskunta Cards
+ * Dashboard cards for the Eduskunta integration:
+ * https://github.com/PilcQ/ha-eduskunta
+ *
+ * - custom:eduskunta-member-card   one member of parliament
+ * - custom:eduskunta-chamber-card  the latest plenary vote of the whole chamber
+ */
+
+const CARD_VERSION = "0.1.0";
+const DOMAIN = "eduskunta";
+
+export const BALLOT_COLORS = {
+  yes: "#2e7d32",
+  no: "#c62828",
+  blank: "#f9a825",
+  absent: "#9e9e9e",
+};
+
+const STRINGS = {
+  en: {
+    member: "Member of parliament",
+    chamber: "Eduskunta",
+    latest: "Latest vote",
+    yes: "Yes",
+    no: "No",
+    blank: "Blank",
+    absent: "Absent",
+    present: "Present",
+    with_group: "With group",
+    against_group: "Against own group",
+    attendance_12m: "Attendance 12 mo",
+    attendance_term: "Attendance, term",
+    deviation: "Against group",
+    chamber_avg: "avg {v} %",
+    term_votes: "Votes this term",
+    committees: "Committees",
+    close: "Close vote",
+    margin: "margin {m}",
+    groups: "Groups",
+    recent: "Earlier votes",
+    loading: "History is still loading…",
+    no_device: "No Eduskunta member found. Add members in the integration options.",
+    no_chamber: "Eduskunta integration not found. Add it first.",
+  },
+  fi: {
+    member: "Kansanedustaja",
+    chamber: "Eduskunta",
+    latest: "Viimeisin äänestys",
+    yes: "Jaa",
+    no: "Ei",
+    blank: "Tyhjää",
+    absent: "Poissa",
+    present: "Paikalla",
+    with_group: "Ryhmän mukana",
+    against_group: "Omaa ryhmää vastaan",
+    attendance_12m: "Läsnäolo 12 kk",
+    attendance_term: "Läsnäolo, kausi",
+    deviation: "Ryhmää vastaan",
+    chamber_avg: "ka. {v} %",
+    term_votes: "Äänestykset tällä kaudella",
+    committees: "Valiokunnat",
+    close: "Tiukka äänestys",
+    margin: "ero {m}",
+    groups: "Ryhmät",
+    recent: "Aiemmat äänestykset",
+    loading: "Historiaa ladataan vielä…",
+    no_device: "Kansanedustajaa ei löytynyt. Lisää edustajia integraation asetuksista.",
+    no_chamber: "Eduskunta-integraatiota ei löytynyt. Lisää se ensin.",
+  },
+  sv: {
+    member: "Riksdagsledamot",
+    chamber: "Riksdagen",
+    latest: "Senaste omröstning",
+    yes: "Ja",
+    no: "Nej",
+    blank: "Blankt",
+    absent: "Frånvarande",
+    present: "Närvarande",
+    with_group: "Med gruppen",
+    against_group: "Mot sin grupp",
+    attendance_12m: "Närvaro 12 mån",
+    attendance_term: "Närvaro, valperiod",
+    deviation: "Mot gruppen",
+    chamber_avg: "snitt {v} %",
+    term_votes: "Omröstningar under perioden",
+    committees: "Utskott",
+    close: "Jämn omröstning",
+    margin: "skillnad {m}",
+    groups: "Grupper",
+    recent: "Tidigare omröstningar",
+    loading: "Historiken laddas fortfarande…",
+    no_device: "Ingen ledamot hittades. Lägg till ledamöter i integrationens inställningar.",
+    no_chamber: "Integrationen Eduskunta hittades inte. Lägg till den först.",
+  },
+};
+
+export function lang(hass) {
+  const l = (hass?.locale?.language || hass?.language || "en").slice(0, 2);
+  return STRINGS[l] ? l : "en";
+}
+
+export function t(l, key, vars = {}) {
+  const s = STRINGS[l]?.[key] ?? STRINGS.en[key] ?? key;
+  return s.replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? "");
+}
+
+function esc(value) {
+  return String(value ?? "").replace(
+    /[&<>"']/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
+  );
+}
+
+/** Eduskunta devices: { chamber: id, members: [id] }, found by the entities' translation keys. */
+export function findDevices(hass) {
+  const result = { chamber: undefined, members: [] };
+  for (const entry of Object.values(hass?.entities || {})) {
+    if (entry.platform !== DOMAIN || !entry.device_id) continue;
+    if (entry.translation_key === "latest_vote") result.chamber = entry.device_id;
+    if (entry.translation_key === "latest_ballot" && !result.members.includes(entry.device_id))
+      result.members.push(entry.device_id);
+  }
+  return result;
+}
+
+/** A device's entities by translation key: { latest_ballot: "sensor.x", ... }. */
+export function discover(hass, deviceId) {
+  const found = {};
+  for (const entry of Object.values(hass?.entities || {})) {
+    if (entry.platform !== DOMAIN || entry.device_id !== deviceId) continue;
+    if (entry.translation_key) found[entry.translation_key] = entry.entity_id;
+  }
+  return found;
+}
+
+function num(state) {
+  const n = Number(state?.state);
+  return state && state.state !== "unknown" && state.state !== "unavailable" && !Number.isNaN(n)
+    ? n
+    : null;
+}
+
+function pct(n) {
+  return n == null ? "–" : `${n.toLocaleString(undefined, { maximumFractionDigits: 1 })} %`;
+}
+
+function date(l, iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleString(l, { day: "numeric", month: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
+const STYLE = `
+  ha-card { padding: 16px; }
+  .header { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+  .title { font-size: 1.2em; font-weight: 500; }
+  .sub { font-size: 0.82em; color: var(--secondary-text-color); }
+  .ballot { font-size: 1em; font-weight: 600; padding: 6px 12px; border-radius: 14px; color: #fff;
+            white-space: nowrap; cursor: pointer; }
+  .vote { margin: 12px 0; cursor: pointer; }
+  .vote .item { font-size: 0.95em; }
+  .vote .what { font-size: 0.82em; color: var(--secondary-text-color); margin-top: 2px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+  .chip { font-size: 0.78em; padding: 3px 9px; border-radius: 10px;
+          background: var(--secondary-background-color); white-space: nowrap; }
+  .chip.warn { background: rgba(198,40,40,.15); color: #c62828; font-weight: 500; }
+  .chip.ok { background: rgba(46,125,50,.15); color: #2e7d32; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0; }
+  .stat { cursor: pointer; }
+  .stat .v { font-size: 1.25em; font-weight: 600; }
+  .stat .l { font-size: 0.75em; color: var(--secondary-text-color); }
+  .bar { display: flex; height: 10px; border-radius: 5px; overflow: hidden;
+         background: var(--divider-color, #e0e0e0); }
+  .bar div { height: 100%; }
+  .legend { display: flex; gap: 10px; flex-wrap: wrap; font-size: 0.75em;
+            color: var(--secondary-text-color); margin-top: 4px; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
+  .section { margin-top: 12px; }
+  .section .label { font-size: 0.78em; color: var(--secondary-text-color); margin-bottom: 4px; }
+  .result { font-size: 2em; font-weight: 600; cursor: pointer; }
+  .groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(90px, 1fr)); gap: 4px; }
+  .group { font-size: 0.8em; padding: 3px 8px; border-radius: 8px; color: #fff; text-align: center; }
+  .recent { font-size: 0.85em; display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; }
+  .recent .r { font-weight: 600; text-align: right; }
+  .empty { color: var(--secondary-text-color); }
+`;
+
+class EduskuntaBase extends HTMLElement {
+  set hass(hass) {
+    this._hass = hass;
+    this._render();
+  }
+
+  setConfig(config) {
+    this._config = { ...config };
+    if (this._hass) this._render();
+  }
+
+  getGridOptions() {
+    return { columns: 12, min_columns: 6, rows: "auto" };
+  }
+
+  _state(entityId) {
+    return entityId ? this._hass.states[entityId] : undefined;
+  }
+
+  _moreInfo(entityId) {
+    if (!entityId) return;
+    this.dispatchEvent(
+      new CustomEvent("hass-more-info", { detail: { entityId }, bubbles: true, composed: true }),
+    );
+  }
+
+  _paint(html) {
+    if (!this.shadowRoot) this.attachShadow({ mode: "open" });
+    this.shadowRoot.innerHTML = `<style>${STYLE}</style><ha-card>${html}</ha-card>`;
+    this.shadowRoot.querySelectorAll("[data-entity]").forEach((el) => {
+      el.addEventListener("click", () => this._moreInfo(el.dataset.entity));
+    });
+  }
+}
+
+export function distributionBar(l, attrs) {
+  const parts = ["yes", "no", "blank", "absent"]
+    .map((b) => ({ b, v: Number(attrs?.[`${b}_share`]) || 0 }))
+    .filter((p) => p.v > 0);
+  if (!parts.length) return "";
+  const bar = parts
+    .map((p) => `<div style="width:${p.v}%;background:${BALLOT_COLORS[p.b]}"></div>`)
+    .join("");
+  const legend = parts
+    .map((p) => `<span><span class="dot" style="background:${BALLOT_COLORS[p.b]}"></span>${esc(t(l, p.b))} ${pct(p.v)}</span>`)
+    .join("");
+  return `<div class="bar">${bar}</div><div class="legend">${legend}</div>`;
+}
+
+class EduskuntaMemberCard extends EduskuntaBase {
+  static getConfigElement() {
+    return document.createElement("eduskunta-card-editor");
+  }
+
+  static getStubConfig(hass) {
+    const [device] = findDevices(hass).members;
+    return device ? { device_id: device } : {};
+  }
+
+  getCardSize() {
+    return 6;
+  }
+
+  _render() {
+    if (!this._config || !this._hass) return;
+    const l = lang(this._hass);
+    const deviceId = this._config.device_id || findDevices(this._hass).members[0];
+    const ents = deviceId ? discover(this._hass, deviceId) : {};
+    if (!ents.latest_ballot) {
+      this._paint(`<div class="empty">${esc(t(l, "no_device"))}</div>`);
+      return;
+    }
+    const device = this._hass.devices?.[deviceId];
+    const name = this._config.title ?? device?.name_by_user ?? device?.name ?? t(l, "member");
+    const ballot = this._state(ents.latest_ballot);
+    const b = ballot?.state;
+    const a = ballot?.attributes || {};
+    const group = this._state(ents.parliamentary_group);
+    const ga = group?.attributes || {};
+    const att = this._state(ents.attendance_12m);
+    const term = this._state(ents.attendance_term);
+    const dev = this._state(ents.party_line_deviation);
+
+    const sub = [group?.state, ga.electoral_district].filter((x) => x && x !== "unknown").join(" · ");
+    const color = BALLOT_COLORS[b] || BALLOT_COLORS.absent;
+    const chips = [];
+    if (a.deviated === true) chips.push(`<span class="chip warn">${esc(t(l, "against_group"))}</span>`);
+    else if (a.deviated === false) chips.push(`<span class="chip ok">${esc(t(l, "with_group"))}</span>`);
+    if (a.result) chips.push(`<span class="chip">${esc(a.result)}</span>`);
+    if (a.matter) chips.push(`<span class="chip">${esc(a.matter)}</span>`);
+
+    const avg = att?.attributes?.chamber_average;
+    const stats = [
+      [ents.attendance_12m, pct(num(att)), t(l, "attendance_12m") + (avg != null ? ` (${t(l, "chamber_avg", { v: avg })})` : "")],
+      [ents.attendance_term, pct(num(term)), t(l, "attendance_term")],
+      [ents.party_line_deviation, pct(num(dev)), t(l, "deviation")],
+    ]
+      .map(([e, v, lbl]) => `<div class="stat" data-entity="${esc(e)}"><div class="v">${esc(v)}</div><div class="l">${esc(lbl)}</div></div>`)
+      .join("");
+
+    const committees =
+      this._config.show_committees !== false && (ga.committees || []).length
+        ? `<div class="section"><div class="label">${esc(t(l, "committees"))}</div><div class="chips">${ga.committees
+            .map((c) => `<span class="chip">${esc(c.name)}${c.role ? ` · ${esc(c.role)}` : ""}</span>`)
+            .join("")}</div></div>`
+        : "";
+    const history = att?.attributes?.history_complete === false
+      ? `<div class="sub">${esc(t(l, "loading"))}</div>`
+      : "";
+
+    this._paint(`
+      <div class="header">
+        <div><div class="title">${esc(name)}</div><div class="sub">${esc(sub)}</div></div>
+        <span class="ballot" style="background:${color}" data-entity="${esc(ents.latest_ballot)}">${esc(b && STRINGS.en[b] ? t(l, b) : "–")}</span>
+      </div>
+      <div class="vote" data-entity="${esc(ents.latest_ballot)}">
+        <div class="item">${esc(a.item || a.title || "")}</div>
+        <div class="what">${esc(a.title || "")}${a.start ? ` · ${esc(date(l, a.start))}` : ""}</div>
+        <div class="chips">${chips.join("")}</div>
+      </div>
+      <div class="stats">${stats}</div>
+      ${this._config.show_distribution !== false ? `<div class="section" data-entity="${esc(ents.attendance_term)}"><div class="label">${esc(t(l, "term_votes"))}</div>${distributionBar(l, term?.attributes)}</div>` : ""}
+      ${committees}
+      ${history}
+    `);
+  }
+}
+
+class EduskuntaChamberCard extends EduskuntaBase {
+  static getConfigElement() {
+    return document.createElement("eduskunta-chamber-card-editor");
+  }
+
+  static getStubConfig() {
+    return {};
+  }
+
+  getCardSize() {
+    return 6;
+  }
+
+  _render() {
+    if (!this._config || !this._hass) return;
+    const l = lang(this._hass);
+    const deviceId = findDevices(this._hass).chamber;
+    const ents = deviceId ? discover(this._hass, deviceId) : {};
+    if (!ents.latest_vote) {
+      this._paint(`<div class="empty">${esc(t(l, "no_chamber"))}</div>`);
+      return;
+    }
+    const vote = this._state(ents.latest_vote);
+    const a = vote?.attributes || {};
+    const close = this._state(ents.close_vote);
+    const total = (a.yes || 0) + (a.no || 0) + (a.blank || 0) + (a.absent || 0) || 1;
+    const bar = ["yes", "no", "blank", "absent"]
+      .filter((b) => a[b])
+      .map((b) => `<div style="width:${(100 * a[b]) / total}%;background:${BALLOT_COLORS[b]}"></div>`)
+      .join("");
+    const legend = ["yes", "no", "blank", "absent"]
+      .map((b) => `<span><span class="dot" style="background:${BALLOT_COLORS[b]}"></span>${esc(t(l, b))} ${a[b] ?? 0}</span>`)
+      .join("");
+    const chips = [];
+    if (close?.state === "on") chips.push(`<span class="chip warn" data-entity="${esc(ents.close_vote)}">${esc(t(l, "close"))} · ${esc(t(l, "margin", { m: a.margin }))}</span>`);
+    if (a.matter) chips.push(`<span class="chip">${esc(a.matter)}</span>`);
+    if (a.stage) chips.push(`<span class="chip">${esc(a.stage)}</span>`);
+
+    const groups =
+      this._config.show_groups !== false && a.groups
+        ? `<div class="section"><div class="label">${esc(t(l, "groups"))}</div><div class="groups">${Object.entries(a.groups)
+            .map(([abbr, g]) => `<div class="group" title="${esc(g.name)}" style="background:${BALLOT_COLORS[g.majority] || "#757575"}">${esc(abbr)}</div>`)
+            .join("")}</div></div>`
+        : "";
+    const recent =
+      this._config.show_recent !== false && (a.recent || []).length
+        ? `<div class="section"><div class="label">${esc(t(l, "recent"))}</div><div class="recent">${a.recent
+            .map((r) => `<div>${esc(r.title || r.vote_id)}</div><div class="r">${esc(r.result)}</div>`)
+            .join("")}</div></div>`
+        : "";
+
+    this._paint(`
+      <div class="header">
+        <div><div class="title">${esc(this._config.title ?? t(l, "chamber"))}</div>
+        <div class="sub">${esc(t(l, "latest"))}${a.start ? ` · ${esc(date(l, a.start))}` : ""}</div></div>
+        <span class="result" data-entity="${esc(ents.latest_vote)}">${esc(vote?.state ?? "–")}</span>
+      </div>
+      <div class="vote" data-entity="${esc(ents.latest_vote)}">
+        <div class="item">${esc(a.item || "")}</div>
+        <div class="what">${esc(a.title || "")}</div>
+        <div class="chips">${chips.join("")}</div>
+      </div>
+      <div class="bar">${bar}</div><div class="legend">${legend}</div>
+      ${groups}
+      ${recent}
+    `);
+  }
+}
+
+class EduskuntaEditor extends HTMLElement {
+  static schema = [
+    { name: "device_id", selector: { device: { integration: DOMAIN } } },
+    { name: "title", selector: { text: {} } },
+    { name: "show_distribution", selector: { boolean: {} } },
+    { name: "show_committees", selector: { boolean: {} } },
+  ];
+
+  static labels = {
+    device_id: "Member of parliament (device)",
+    title: "Title",
+    show_distribution: "Show vote distribution",
+    show_committees: "Show committees",
+    show_groups: "Show group majorities",
+    show_recent: "Show earlier votes",
+  };
+
+  static defaults = { show_distribution: true, show_committees: true };
+
+  setConfig(config) {
+    this._config = config;
+    this._render();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    this._render();
+  }
+
+  _render() {
+    if (!this._hass || !this._config) return;
+    const cls = this.constructor;
+    if (!this._form) {
+      this._form = document.createElement("ha-form");
+      this._form.computeLabel = (s) => cls.labels[s.name] || s.name;
+      this._form.addEventListener("value-changed", (ev) => {
+        this.dispatchEvent(
+          new CustomEvent("config-changed", { detail: { config: ev.detail.value }, bubbles: true, composed: true }),
+        );
+      });
+      this.appendChild(this._form);
+    }
+    this._form.hass = this._hass;
+    this._form.schema = cls.schema;
+    this._form.data = { ...cls.defaults, ...this._config };
+  }
+}
+
+class EduskuntaChamberEditor extends EduskuntaEditor {
+  static schema = [
+    { name: "title", selector: { text: {} } },
+    { name: "show_groups", selector: { boolean: {} } },
+    { name: "show_recent", selector: { boolean: {} } },
+  ];
+
+  static defaults = { show_groups: true, show_recent: true };
+}
+
+if (!customElements.get("eduskunta-member-card")) {
+  customElements.define("eduskunta-member-card", EduskuntaMemberCard);
+  customElements.define("eduskunta-chamber-card", EduskuntaChamberCard);
+  customElements.define("eduskunta-card-editor", EduskuntaEditor);
+  customElements.define("eduskunta-chamber-card-editor", EduskuntaChamberEditor);
+  window.customCards = window.customCards || [];
+  window.customCards.push(
+    {
+      type: "eduskunta-member-card",
+      name: "Eduskunta: member of parliament",
+      description: "Latest vote, attendance, party-line deviations and committees of one MP.",
+      preview: true,
+      documentationURL: "https://github.com/PilcQ/eduskunta-card",
+    },
+    {
+      type: "eduskunta-chamber-card",
+      name: "Eduskunta: plenary",
+      description: "Latest plenary vote with result, group majorities and earlier votes.",
+      preview: true,
+      documentationURL: "https://github.com/PilcQ/eduskunta-card",
+    },
+  );
+  console.info(
+    `%c EDUSKUNTA-CARD %c ${CARD_VERSION} `,
+    "color:#fff;background:#003580;font-weight:700",
+    "color:#003580;background:#fff",
+  );
+}

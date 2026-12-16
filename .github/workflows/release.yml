@@ -1,0 +1,22 @@
+name: Release check
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    name: Tag matches card version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Compare tag, package.json and CARD_VERSION
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          pkg=$(jq -r .version package.json)
+          card=$(grep -oP 'CARD_VERSION = "\K[^"]+' eduskunta-card.js)
+          echo "tag=$tag package=$pkg card=$card"
+          test "$tag" = "$pkg" && test "$tag" = "$card"
