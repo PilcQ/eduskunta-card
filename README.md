@@ -29,6 +29,7 @@ Dashboard cards for the [Eduskunta](https://github.com/PilcQ/ha-eduskunta) integ
 - Attendance over 12 months next to the chamber average, attendance over the electoral term and the party-line deviation rate.
 - The term's Yes / No / Blank / Absent distribution as a bar.
 - Current committees.
+- An **Ask by email** button that opens your email app with the MP's address, the latest vote as the subject and a polite opening ("Hei, … Hyvä kansanedustaja Sukunimi, halusin kysyä sinulta…", in Swedish or English when Home Assistant uses those).
 
 ```yaml
 type: custom:eduskunta-member-card
@@ -36,6 +37,7 @@ device_id: <the MP's device>   # optional, defaults to the first followed MP
 title: My MP                   # optional
 show_distribution: true
 show_committees: true
+show_email: true
 ```
 
 ### Whole chamber: `custom:eduskunta-chamber-card`

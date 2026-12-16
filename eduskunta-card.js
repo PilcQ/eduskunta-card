@@ -7,7 +7,7 @@
  * - custom:eduskunta-chamber-card  the latest plenary vote of the whole chamber
  */
 
-const CARD_VERSION = "0.1.2";
+const CARD_VERSION = "0.1.3";
 const DOMAIN = "eduskunta";
 
 export const BALLOT_COLORS = {
@@ -41,6 +41,9 @@ const STRINGS = {
     recent: "Earlier votes",
     loading: "History is still loading…",
     no_device: "No Eduskunta member found. Add members in the integration options.",
+    email: "Ask by email",
+    email_greeting: "Hello,",
+    email_opening: "Dear Member of Parliament {name}, I wanted to ask you",
     no_chamber: "Eduskunta integration not found. Add it first.",
   },
   fi: {
@@ -66,6 +69,9 @@ const STRINGS = {
     recent: "Aiemmat äänestykset",
     loading: "Historiaa ladataan vielä…",
     no_device: "Kansanedustajaa ei löytynyt. Lisää edustajia integraation asetuksista.",
+    email: "Kysy sähköpostilla",
+    email_greeting: "Hei,",
+    email_opening: "Hyvä kansanedustaja {name}, halusin kysyä sinulta",
     no_chamber: "Eduskunta-integraatiota ei löytynyt. Lisää se ensin.",
   },
   sv: {
@@ -91,6 +97,9 @@ const STRINGS = {
     recent: "Tidigare omröstningar",
     loading: "Historiken laddas fortfarande…",
     no_device: "Ingen ledamot hittades. Lägg till ledamöter i integrationens inställningar.",
+    email: "Fråga per e-post",
+    email_greeting: "Hej,",
+    email_opening: "Bästa riksdagsledamot {name}, jag ville fråga dig",
     no_chamber: "Integrationen Eduskunta hittades inte. Lägg till den först.",
   },
 };
@@ -156,6 +165,22 @@ export function link(text, url) {
   return `<a class="link" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${body}</a>`;
 }
 
+/**
+ * mailto: link to the MP with the latest vote as subject and the start of a polite message.
+ * Returns null when the MP's email address isn't known.
+ */
+export function mailto(l, profile, vote) {
+  const to = profile?.email;
+  if (!to || !/^[^\s@:?]+@[^\s@:?]+$/.test(to)) return null;
+  const topic = vote?.item || vote?.title || "";
+  const subject = [topic, vote?.matter ? `(${vote.matter})` : ""].filter(Boolean).join(" ");
+  const body = `${t(l, "email_greeting")}\r\n\r\n\r\n${t(l, "email_opening", { name: profile.last_name || "" }).replace("  ", " ")}...`;
+  const params = [];
+  if (subject) params.push(`subject=${encodeURIComponent(subject)}`);
+  params.push(`body=${encodeURIComponent(body)}`);
+  return `mailto:${encodeURIComponent(to).replace("%40", "@")}?${params.join("&")}`;
+}
+
 function num(state) {
   const n = Number(state?.state);
   return state && state.state !== "unknown" && state.state !== "unavailable" && !Number.isNaN(n)
@@ -211,6 +236,11 @@ const STYLE = `
   a.link:hover { text-decoration: underline; }
   .title a.link { color: inherit; }
   .chip a.link { color: inherit; }
+  .actions { margin-top: 12px; }
+  a.mail { display: inline-flex; align-items: center; gap: 6px; font-size: 0.9em; font-weight: 500;
+           padding: 6px 14px; border-radius: 16px; text-decoration: none;
+           color: var(--text-primary-color, #fff); background: var(--primary-color, #03a9f4); }
+  a.mail:hover { filter: brightness(1.08); }
 `;
 
 class EduskuntaBase extends HTMLElement {
@@ -246,7 +276,7 @@ class EduskuntaBase extends HTMLElement {
       el.addEventListener("click", () => this._moreInfo(el.dataset.entity));
     });
     // A link opens the page on eduskunta.fi, not the entity dialog underneath it.
-    this.shadowRoot.querySelectorAll("a.link").forEach((el) => {
+    this.shadowRoot.querySelectorAll("a.link, a.mail").forEach((el) => {
       el.addEventListener("click", (ev) => ev.stopPropagation());
     });
   }
@@ -323,6 +353,10 @@ class EduskuntaMemberCard extends EduskuntaBase {
             .map((c) => `<span class="chip">${esc(c.name)}${c.role ? ` · ${esc(c.role)}` : ""}</span>`)
             .join("")}</div></div>`
         : "";
+    const mail = this._config.show_email !== false ? mailto(l, ga, a) : null;
+    const actions = mail
+      ? `<div class="actions"><a class="mail" href="${esc(mail)}">✉ ${esc(t(l, "email"))}</a></div>`
+      : "";
     const history = att?.attributes?.history_complete === false
       ? `<div class="sub">${esc(t(l, "loading"))}</div>`
       : "";
@@ -340,6 +374,7 @@ class EduskuntaMemberCard extends EduskuntaBase {
       <div class="stats">${stats}</div>
       ${this._config.show_distribution !== false ? `<div class="section" data-entity="${esc(ents.attendance_term)}"><div class="label">${esc(t(l, "term_votes"))}</div>${distributionBar(l, term?.attributes)}</div>` : ""}
       ${committees}
+      ${actions}
       ${history}
     `);
   }
@@ -420,6 +455,7 @@ class EduskuntaEditor extends HTMLElement {
     { name: "title", selector: { text: {} } },
     { name: "show_distribution", selector: { boolean: {} } },
     { name: "show_committees", selector: { boolean: {} } },
+    { name: "show_email", selector: { boolean: {} } },
   ];
 
   static labels = {
@@ -427,11 +463,12 @@ class EduskuntaEditor extends HTMLElement {
     title: "Title",
     show_distribution: "Show vote distribution",
     show_committees: "Show committees",
+    show_email: "Show the Ask by email button",
     show_groups: "Show group majorities",
     show_recent: "Show earlier votes",
   };
 
-  static defaults = { show_distribution: true, show_committees: true };
+  static defaults = { show_distribution: true, show_committees: true, show_email: true };
 
   setConfig(config) {
     this._config = config;

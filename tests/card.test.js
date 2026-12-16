@@ -52,6 +52,8 @@ function hassFixture({ ballot = "no", deviated = true, close = "on" } = {}) {
         attributes: {
           electoral_district: "Savo-Karjalan vaalipiiri",
           profile_url: "https://www.eduskunta.fi/kansanedustajat-ja-toimielimet/kansanedustajat/1432",
+          email: "marko.kilpi@eduskunta.fi",
+          last_name: "Kilpi",
           committees: [{ name: "Valtiovarainvaliokunta", role: "Jäsen" }],
         },
       },
@@ -167,4 +169,32 @@ test("titles link to eduskunta.fi", () => {
 test("link refuses non-https urls", () => {
   assert.equal(mod.link("x", "javascript:alert(1)"), "x");
   assert.equal(mod.matterUrl({ matter: "RP 1/2026 rd" }), null);
+});
+
+test("mailto has address, vote as subject and greeting", () => {
+  const hass = hassFixture();
+  const url = mod.mailto(
+    "fi",
+    hass.states["sensor.kilpi_group"].attributes,
+    hass.states["sensor.kilpi_latest"].attributes,
+  );
+  assert.ok(url.startsWith("mailto:marko.kilpi@eduskunta.fi?subject="));
+  const q = new URLSearchParams(url.split("?")[1]);
+  assert.equal(q.get("subject"), "Hallituksen esitys kalastuslain muuttamisesta (HE 280/2026 vp)");
+  assert.equal(q.get("body"), "Hei,\r\n\r\n\r\nHyvä kansanedustaja Kilpi, halusin kysyä sinulta...");
+  assert.equal(mod.mailto("fi", {}, {}), null);
+  assert.equal(mod.mailto("fi", { email: "x@y.fi?cc=z@w" }, {}), null);
+  const sv = new URLSearchParams(mod.mailto("sv", { email: "a@b.fi", last_name: "Ek" }, {}).split("?")[1]);
+  assert.equal(sv.get("subject"), null);
+  assert.match(sv.get("body"), /^Hej,/);
+});
+
+test("member card shows the email button", () => {
+  const card = document.createElement("eduskunta-member-card");
+  card.setConfig({});
+  card.hass = hassFixture();
+  assert.match(card.shadowRoot.innerHTML, /class="mail" href="mailto:marko\.kilpi@eduskunta\.fi\?subject=/);
+  assert.match(card.shadowRoot.innerHTML, /Kysy sähköpostilla/);
+  card.setConfig({ show_email: false });
+  assert.doesNotMatch(card.shadowRoot.innerHTML, /mailto:/);
 });
