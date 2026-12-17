@@ -31,6 +31,8 @@ Dashboard cards for the [Eduskunta](https://github.com/PilcQ/ha-eduskunta) integ
 - Current committees.
 - An **Ask by email** button that opens your email app with the MP's address, the latest vote as the subject and a polite opening ("Hei, … Hyvä kansanedustaja Sukunimi, halusin kysyä sinulta…", in Swedish or English when Home Assistant uses those).
 
+- The latest roll call: present (green), arrived late with the time, or away with the reason (orange): parliamentary duty, personal reason or no reason given. Next to it, how many of the last 20 sessions the MP missed. Turn it off with `show_roll_call: false`.
+
 ```yaml
 type: custom:eduskunta-member-card
 device_id: <the MP's device>   # optional, defaults to the first followed MP

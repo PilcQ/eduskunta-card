@@ -7,7 +7,7 @@
  * - custom:eduskunta-chamber-card  the latest plenary vote of the whole chamber
  */
 
-const CARD_VERSION = "0.1.6";
+const CARD_VERSION = "0.1.7";
 const DOMAIN = "eduskunta";
 
 export const BALLOT_COLORS = {
@@ -44,6 +44,12 @@ const STRINGS = {
     email: "Ask by email",
     email_greeting: "Hello,",
     email_opening: "Dear Member of Parliament {name}, I wanted to ask you",
+    rc_present: "Present at roll call {d}",
+    rc_late: "Arrived {d} at {time}",
+    rc_absent_duty: "Away {d} · parliamentary duty",
+    rc_absent_personal: "Away {d} · personal reason",
+    rc_absent: "Away {d} · no reason given",
+    rc_count: "Away {n}/{total} sessions",
     in_session: "In session",
     session_today: "Plenary session today",
     at_time: "at {time}",
@@ -84,6 +90,12 @@ const STRINGS = {
     email: "Kysy sähköpostilla",
     email_greeting: "Hei,",
     email_opening: "Hyvä kansanedustaja {name}, halusin kysyä sinulta",
+    rc_present: "Paikalla nimenhuudossa {d}",
+    rc_late: "Saapui {d} klo {time}",
+    rc_absent_duty: "Poissa {d} · eduskuntatehtävä",
+    rc_absent_personal: "Poissa {d} · henkilökohtainen syy",
+    rc_absent: "Poissa {d} · syytä ei merkitty",
+    rc_count: "Poissa {n}/{total} istunnosta",
     in_session: "Istuntokausi",
     session_today: "Täysistunto tänään",
     at_time: "klo {time}",
@@ -124,6 +136,12 @@ const STRINGS = {
     email: "Fråga per e-post",
     email_greeting: "Hej,",
     email_opening: "Bästa riksdagsledamot {name}, jag ville fråga dig",
+    rc_present: "Närvarande vid namnupprop {d}",
+    rc_late: "Anlände {d} kl. {time}",
+    rc_absent_duty: "Frånvarande {d} · riksdagsuppdrag",
+    rc_absent_personal: "Frånvarande {d} · personliga skäl",
+    rc_absent: "Frånvarande {d} · inget skäl angivet",
+    rc_count: "Frånvarande {n}/{total} plenum",
     in_session: "Session pågår",
     session_today: "Plenum i dag",
     at_time: "kl. {time}",
@@ -329,6 +347,18 @@ export function formatTime(hass, hhmm) {
   return new Date(2000, 0, 1, Number(m[1]), Number(m[2])).toLocaleTimeString(dateLocale(hass), { hour: "2-digit", minute: "2-digit", hour12 });
 }
 
+/** Roll call chips: present, arrived late or away with the reason. */
+export function rollCallChips(l, hass, state) {
+  if (!state || !["present", "late", "absent_duty", "absent_personal", "absent"].includes(state.state)) return [];
+  const a = state.attributes || {};
+  const d = formatDay(hass, a.date);
+  const time = a.arrived ? formatTime(hass, a.arrived.replace(".", ":")) : "";
+  const chips = [{ cls: state.state === "present" ? "ok" : "break", text: t(l, `rc_${state.state}`, { d, time }) }];
+  const away = (a.count_absent_duty || 0) + (a.count_absent_personal || 0) + (a.count_absent || 0);
+  if (a.roll_calls) chips.push({ cls: "", text: t(l, "rc_count", { n: away, total: a.roll_calls }) });
+  return chips;
+}
+
 /** Status chips: in session, plenary today, or which break and until when. */
 export function sessionChips(l, hass, state) {
   if (!state || state.state === "unavailable" || state.state === "unknown") return [];
@@ -512,6 +542,12 @@ class EduskuntaMemberCard extends EduskuntaBase {
     const actions = mail
       ? `<div class="actions"><a class="mail" href="${esc(mail)}">✉ ${esc(t(l, "email"))}</a></div>`
       : "";
+    const rc = this._config.show_roll_call !== false ? rollCallChips(l, this._hass, this._state(ents.roll_call)) : [];
+    const rollCall = rc.length
+      ? `<div class="chips session" data-entity="${esc(ents.roll_call)}">${rc
+          .map((c) => `<span class="chip ${c.cls}">${esc(c.text)}</span>`)
+          .join("")}</div>`
+      : "";
     const history = att?.attributes?.history_complete === false
       ? `<div class="sub">${esc(t(l, "loading"))}</div>`
       : "";
@@ -521,6 +557,7 @@ class EduskuntaMemberCard extends EduskuntaBase {
         <div><div class="title">${link(name, memberUrl(ga))}</div><div class="sub">${esc(sub)}</div></div>
         <span class="ballot" style="background:${color}" data-entity="${esc(ents.latest_ballot)}">${esc(b && STRINGS.en[b] ? t(l, b) : "–")}</span>
       </div>
+      ${rollCall}
       <div class="vote" data-entity="${esc(ents.latest_ballot)}">
         <div class="item">${link(a.item || a.title || "", matterUrl(a))}</div>
         <div class="what">${esc(a.title || "")}${a.start ? ` · ${esc(formatDateTime(this._hass, a.start))}` : ""}</div>
@@ -618,6 +655,7 @@ class EduskuntaEditor extends HTMLElement {
     { name: "title", selector: { text: {} } },
     { name: "show_distribution", selector: { boolean: {} } },
     { name: "show_committees", selector: { boolean: {} } },
+    { name: "show_roll_call", selector: { boolean: {} } },
     { name: "show_email", selector: { boolean: {} } },
   ];
 
@@ -627,12 +665,13 @@ class EduskuntaEditor extends HTMLElement {
     show_distribution: "Show vote distribution",
     show_committees: "Show committees",
     show_email: "Show the Ask by email button",
+    show_roll_call: "Show the latest roll call (present or away and why)",
     show_groups: "Show group majorities",
     show_recent: "Show earlier votes",
     show_session: "Show session status (sitting or on a break)",
   };
 
-  static defaults = { show_distribution: true, show_committees: true, show_email: true };
+  static defaults = { show_distribution: true, show_committees: true, show_roll_call: true, show_email: true };
 
   setConfig(config) {
     this._config = config;

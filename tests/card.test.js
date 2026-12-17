@@ -257,3 +257,25 @@ test("chamber card shows the session status", () => {
   card.setConfig({ show_session: false });
   assert.doesNotMatch(card.shadowRoot.innerHTML, /Kesätauko/);
 });
+
+test("roll call chips show the absence reason", () => {
+  const st = (state, attrs = {}) => ({ state, attributes: { date: "2026-12-16", roll_calls: 20, count_absent_duty: 2, count_absent_personal: 1, ...attrs } });
+  const away = mod.rollCallChips("fi", fiHass, st("absent_duty"));
+  assert.equal(away[0].text, "Poissa 16.12.2026 · eduskuntatehtävä");
+  assert.equal(away[0].cls, "break");
+  assert.equal(away[1].text, "Poissa 3/20 istunnosta");
+  assert.equal(mod.rollCallChips("fi", fiHass, st("late", { arrived: "10.15" }))[0].text, "Saapui 16.12.2026 klo 10.15");
+  assert.equal(mod.rollCallChips("sv", fiHass, st("present"))[0].cls, "ok");
+  assert.deepEqual(mod.rollCallChips("fi", fiHass, { state: "unknown", attributes: {} }), []);
+});
+
+test("member card shows the roll call", () => {
+  const hass = hassFixture();
+  hass.entities["sensor.kilpi_rc"] = reg("sensor.kilpi_rc", "roll_call", "mp");
+  hass.states["sensor.kilpi_rc"] = { state: "absent_personal", attributes: { date: "2026-12-16", roll_calls: 20, count_absent_personal: 1 } };
+  hass.config = { country: "FI" };
+  const card = document.createElement("eduskunta-member-card");
+  card.setConfig({});
+  card.hass = hass;
+  assert.match(card.shadowRoot.innerHTML, /Poissa 16\.12\.2026 · henkilökohtainen syy/);
+});
