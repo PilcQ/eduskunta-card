@@ -328,3 +328,29 @@ test("funding section shows totals and donors, or that nothing was declared", ()
   const none = mod.fundingSection("en", fiHass, { state: "unknown", attributes: { election: 2023, declared: false } });
   assert.match(none, /No campaign funding disclosure for the 2023 election/);
 });
+
+test("lobbying section lists contacts with local dates, or says there were none", () => {
+  const html = mod.lobbyingSection("fi", fiHass, {
+    state: "12",
+    attributes: {
+      term_start: "2026-01-01", term_end: "2026-06-30", organisation_count: 2,
+      organisations: [{ name: "Esimerkkiyhdistys ry", count: 8 }, { name: "Malliyhtiö Oy", count: 4 }],
+      contacts: [
+        { organisation: "Malliyhtiö Oy", topic: "Liikenneverkon rahoitus", project: null, methods: ["meeting", "phone"], reported: "2026-08-28", url: "https://www.avoimuusrekisteri.fi/x" },
+        { organisation: "Esimerkkiyhdistys ry", topic: "Hallituksen esitys", project: "VM1:00/2026", methods: ["mail"], reported: "2026-08-20", url: null },
+      ],
+      previous_terms: [{ term_start: "2025-07-01", term_end: "2025-12-31", count: 5 }],
+      source_url: "https://www.avoimuusrekisteri.fi/ilmoitukset/toimintailmoitukset",
+    },
+  });
+  assert.match(html, /<details class="more" data-key="lobbying">/);
+  assert.match(html, /Lobbausyhteydenotot <span class="count">12 · 2 tahoa · 1\.1\.2026–30\.6\.2026/);
+  assert.match(html, /<a [^>]*href="https:\/\/www\.avoimuusrekisteri\.fi\/x"[^>]*>Malliyhtiö Oy<\/a> – Liikenneverkon rahoitus/);
+  assert.match(html, /tapaaminen, puhelin · ilmoitettu 28\.8\.2026/);
+  assert.match(html, /Esimerkkiyhdistys ry – VM1:00\/2026 Hallituksen esitys/);
+  assert.match(html, /\+10 muuta/);
+  assert.match(html, /Edellinen kausi 1\.7\.2025–31\.12\.2025: 5/);
+  const none = mod.lobbyingSection("en", fiHass, { state: "0", attributes: { term_start: "2026-01-01", term_end: "2026-06-30", contacts: [] } });
+  assert.match(none, /No lobbying contacts naming this member in 1\.1\.2026–30\.6\.2026/);
+  assert.equal(mod.lobbyingSection("fi", fiHass, { state: "unknown", attributes: {} }), "");
+});

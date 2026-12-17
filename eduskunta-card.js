@@ -7,7 +7,7 @@
  * - custom:eduskunta-chamber-card  the latest plenary vote of the whole chamber
  */
 
-const CARD_VERSION = "0.2.0";
+const CARD_VERSION = "0.2.1";
 const DOMAIN = "eduskunta";
 
 export const BALLOT_COLORS = {
@@ -65,6 +65,20 @@ const STRINGS = {
     other: "Others",
     mediated: "Mediated support",
     donors: "Donors of €1,500 or more",
+    lobbying: "Lobbying contacts",
+    lobbying_orgs: "{n} organisations",
+    lobbying_top: "Most active",
+    lobbying_recent: "Reported contacts",
+    lobbying_none: "No lobbying contacts naming this member in {term}",
+    lobbying_more: "+{n} more",
+    lobbying_reported: "reported {d}",
+    lobbying_previous: "Previous period {term}: {n}",
+    m_mail: "email",
+    m_meeting: "meeting",
+    m_online: "online",
+    m_phone: "phone",
+    m_social_media: "social media",
+    m_other: "other",
     no_funding: "No campaign funding disclosure for the {year} election",
     nothing_declared: "Nothing to declare",
     source: "Source",
@@ -129,6 +143,20 @@ const STRINGS = {
     other: "Muut tahot",
     mediated: "Välitetty tuki",
     donors: "Vähintään 1 500 euron tukijat",
+    lobbying: "Lobbausyhteydenotot",
+    lobbying_orgs: "{n} tahoa",
+    lobbying_top: "Aktiivisimmat",
+    lobbying_recent: "Ilmoitetut yhteydenotot",
+    lobbying_none: "Ei edustajaan kohdistuneita ilmoitettuja yhteydenottoja kaudella {term}",
+    lobbying_more: "+{n} muuta",
+    lobbying_reported: "ilmoitettu {d}",
+    lobbying_previous: "Edellinen kausi {term}: {n}",
+    m_mail: "sähköposti",
+    m_meeting: "tapaaminen",
+    m_online: "etätapaaminen",
+    m_phone: "puhelin",
+    m_social_media: "some",
+    m_other: "muu",
     no_funding: "Ei vaalirahoitusilmoitusta vuoden {year} vaaleista",
     nothing_declared: "Ei ilmoitettavaa",
     source: "Lähde",
@@ -193,6 +221,20 @@ const STRINGS = {
     other: "Övriga",
     mediated: "Förmedlat stöd",
     donors: "Bidragsgivare på minst 1 500 euro",
+    lobbying: "Lobbningskontakter",
+    lobbying_orgs: "{n} aktörer",
+    lobbying_top: "Mest aktiva",
+    lobbying_recent: "Anmälda kontakter",
+    lobbying_none: "Inga anmälda lobbningskontakter till ledamoten under {term}",
+    lobbying_more: "+{n} till",
+    lobbying_reported: "anmäld {d}",
+    lobbying_previous: "Föregående period {term}: {n}",
+    m_mail: "e-post",
+    m_meeting: "möte",
+    m_online: "distansmöte",
+    m_phone: "telefon",
+    m_social_media: "sociala medier",
+    m_other: "annat",
     no_funding: "Ingen valfinansieringsanmälan för valet {year}",
     nothing_declared: "Inget att anmäla",
     source: "Källa",
@@ -472,6 +514,54 @@ export function fundingSection(l, hass, state, open = false) {
   return details("funding", open, summary, `<div class="table">${rows}</div>${donors}${source}`);
 }
 
+const LOBBY_SHOWN = 10;
+
+/** A half-year reporting period ("1.1.2026–30.6.2026"). */
+function termText(hass, start, end) {
+  return [formatDay(hass, start), formatDay(hass, end)].filter(Boolean).join("–");
+}
+
+/** Collapsible lobbying contacts reported to the Transparency Register. */
+export function lobbyingSection(l, hass, state, open = false) {
+  if (!state || state.state === "unavailable" || state.state === "unknown") return "";
+  const a = state.attributes || {};
+  const term = termText(hass, a.term_start, a.term_end);
+  const count = Number(state.state) || 0;
+  const title = esc(t(l, "lobbying"));
+  const parts = [];
+  if (!count) parts.push(`<div class="sub">${esc(t(l, "lobbying_none", { term }))}</div>`);
+  const orgs = (a.organisations || []).slice(0, 5);
+  if (orgs.length > 1) {
+    parts.push(
+      `<div class="sub-label">${esc(t(l, "lobbying_top"))}</div><div class="table">${orgs
+        .map((o) => `<div>${esc(o.name)}</div><div class="r">${esc(formatNumber(hass, o.count, 0))}</div>`)
+        .join("")}</div>`,
+    );
+  }
+  const contacts = a.contacts || [];
+  if (contacts.length) {
+    const shown = contacts.slice(0, LOBBY_SHOWN);
+    const more = count - shown.length;
+    parts.push(
+      `<div class="sub-label">${esc(t(l, "lobbying_recent"))} · ${esc(term)}</div><ul>${shown
+        .map((c) => {
+          const org = c.url ? link(c.organisation, c.url) : esc(c.organisation);
+          const methods = (c.methods || []).map((m) => t(l, `m_${m}`)).join(", ");
+          const topic = [c.project, c.topic].filter(Boolean).join(" ");
+          return `<li>${org}${topic ? ` – ${esc(topic)}` : ""}<div class="sub">${esc([methods, c.reported ? t(l, "lobbying_reported", { d: formatDay(hass, c.reported) }) : ""].filter(Boolean).join(" · "))}</div></li>`;
+        })
+        .join("")}</ul>${more > 0 ? `<div class="sub">${esc(t(l, "lobbying_more", { n: formatNumber(hass, more, 0) }))}</div>` : ""}`,
+    );
+  }
+  for (const p of a.previous_terms || []) {
+    parts.push(`<div class="sub">${esc(t(l, "lobbying_previous", { term: termText(hass, p.term_start, p.term_end), n: formatNumber(hass, p.count, 0) }))}</div>`);
+  }
+  if (a.source_url) parts.push(`<div class="sub">${esc(t(l, "source"))}: ${link("avoimuusrekisteri.fi", a.source_url)}</div>`);
+  const orgCount = a.organisation_count || 0;
+  const summary = `${title} <span class="count">${esc(formatNumber(hass, count, 0))}${orgCount ? ` · ${esc(t(l, "lobbying_orgs", { n: formatNumber(hass, orgCount, 0) }))}` : ""}${term ? ` · ${esc(term)}` : ""}</span>`;
+  return details("lobbying", open, summary, parts.join(""));
+}
+
 /** Status chips: in session, plenary today, or which break and until when. */
 export function sessionChips(l, hass, state) {
   if (!state || state.state === "unavailable" || state.state === "unknown") return [];
@@ -689,6 +779,9 @@ class EduskuntaMemberCard extends EduskuntaBase {
     const funding = this._config.show_funding !== false
       ? fundingSection(l, this._hass, this._state(ents.campaign_funding), this._open.has("funding"))
       : "";
+    const lobbying = this._config.show_lobbying !== false
+      ? lobbyingSection(l, this._hass, this._state(ents.lobbying_contacts), this._open.has("lobbying"))
+      : "";
     const mail = this._config.show_email !== false ? mailto(l, ga, a) : null;
     const actions = mail
       ? `<div class="actions"><a class="mail" href="${esc(mail)}">✉ ${esc(t(l, "email"))}</a></div>`
@@ -719,6 +812,7 @@ class EduskuntaMemberCard extends EduskuntaBase {
       ${committees}
       ${interests}
       ${funding}
+      ${lobbying}
       ${actions}
       ${history}
     `);
@@ -812,6 +906,7 @@ class EduskuntaEditor extends HTMLElement {
     { name: "show_roll_call", selector: { boolean: {} } },
     { name: "show_interests", selector: { boolean: {} } },
     { name: "show_funding", selector: { boolean: {} } },
+    { name: "show_lobbying", selector: { boolean: {} } },
     { name: "show_email", selector: { boolean: {} } },
   ];
 
@@ -823,6 +918,7 @@ class EduskuntaEditor extends HTMLElement {
     show_email: "Show the Ask by email button",
     show_interests: "Show declared interests (collapsible)",
     show_funding: "Show campaign funding (collapsible)",
+    show_lobbying: "Show lobbying contacts (collapsible)",
     show_photo: "Show the member's photo",
     show_roll_call: "Show the latest roll call (present or away and why)",
     show_groups: "Show group majorities",
@@ -830,7 +926,7 @@ class EduskuntaEditor extends HTMLElement {
     show_session: "Show session status (sitting or on a break)",
   };
 
-  static defaults = { show_photo: true, show_distribution: true, show_committees: true, show_roll_call: true, show_interests: true, show_funding: true, show_email: true };
+  static defaults = { show_photo: true, show_distribution: true, show_committees: true, show_roll_call: true, show_interests: true, show_funding: true, show_lobbying: true, show_email: true };
 
   setConfig(config) {
     this._config = config;
