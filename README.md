@@ -84,6 +84,7 @@ show_live: true
 <p align="center"><sub>Live (left) and off air (right), with example data. In Home Assistant the picture is the broadcast's own preview image.</sub></p>
 
 - **Live:** the broadcast's picture with a pulsing **SUORA** badge and a big play button. Press it and the plenary session (or question time, or a public committee hearing) plays right in the card, with sound.
+- **Who is speaking now:** under the picture, the MP or minister at the rostrum with their photo, group and when they started, and the agenda item being handled (*Käsittelyssä: Pääluokka 32 … · Ainoa käsittely*). It changes with each speech without interrupting the video. Turn it off with `show_speaker: false`.
 - **Off air:** a calm picture of Parliament with **Seuraava suora lähetys**, the date and time and a countdown, for example *13 t 4 min kuluttua*, and a button to watch the latest plenary session as a recording.
 - A link opens the broadcast on verkkolahetys.eduskunta.fi.
 - The stream plays natively in Safari and the iOS app. Other browsers use [hls.js](https://github.com/video-dev/hls.js) (Apache-2.0), which the integration serves from your own Home Assistant, so no third-party CDN is contacted.
@@ -93,6 +94,7 @@ type: custom:eduskunta-tv-card
 title: Eduskunta TV      # optional
 autoplay: false          # true starts a live broadcast automatically, muted
 show_recording: true     # offer the latest plenary recording when nothing is live
+show_speaker: true       # who is speaking now and the item being handled
 ```
 
 The cards find the integration's entities by themselves, have a visual editor, and open the entity's history when you click a value.

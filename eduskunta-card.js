@@ -8,7 +8,7 @@
  * - custom:eduskunta-tv-card       Eduskunta TV: the live broadcast, or when the next one starts
  */
 
-const CARD_VERSION = "0.6.0";
+const CARD_VERSION = "0.7.0";
 const DOMAIN = "eduskunta";
 
 export const BALLOT_COLORS = {
@@ -148,6 +148,8 @@ const STRINGS = {
     tv_play: "Play",
     tv_site: "Open verkkolahetys.eduskunta.fi",
     tv_unsupported: "This browser can't play the stream here. Open it on verkkolahetys.eduskunta.fi.",
+    tv_speaking: "Speaking now",
+    tv_item: "Now:",
     no_chamber: "Eduskunta integration not found. Add it first.",
   },
   fi: {
@@ -279,6 +281,8 @@ const STRINGS = {
     tv_play: "Toista",
     tv_site: "Avaa verkkolahetys.eduskunta.fi",
     tv_unsupported: "Tämä selain ei pysty toistamaan lähetystä tässä. Avaa se verkkolahetys.eduskunta.fi:ssä.",
+    tv_speaking: "Puhuu nyt",
+    tv_item: "Käsittelyssä:",
     no_chamber: "Eduskunta-integraatiota ei löytynyt. Lisää se ensin.",
   },
   sv: {
@@ -410,6 +414,8 @@ const STRINGS = {
     tv_play: "Spela upp",
     tv_site: "Öppna verkkolahetys.eduskunta.fi",
     tv_unsupported: "Den här webbläsaren kan inte spela upp sändningen här. Öppna den på verkkolahetys.eduskunta.fi.",
+    tv_speaking: "Talar nu",
+    tv_item: "Behandlas:",
     no_chamber: "Integrationen Eduskunta hittades inte. Lägg till den först.",
   },
 };
@@ -1345,6 +1351,8 @@ export function tvModel(l, hass, state, now = new Date()) {
       stream: httpsOrNull(a.stream_url),
       url: httpsOrNull(a.url),
       recording: null,
+      speaker: a.current_speaker || null,
+      item: a.current_item || null,
     };
   }
   const next = a.next;
@@ -1361,6 +1369,25 @@ export function tvModel(l, hass, state, now = new Date()) {
     };
   }
   return { mode: "off", title: t(l, "tv_off"), sub: "", poster: recording?.poster || TV_DEFAULT_IMAGE, stream: null, url: TV_SITE, recording };
+}
+
+/** The text under the TV picture: what is on, who is speaking now and the item. */
+export function tvInfo(l, hass, m, title, entity, config = {}) {
+  const links = [
+    m.recording && config.show_recording !== false
+      ? `<button class="rec" data-stream="${esc(m.recording.stream)}" title="${esc(m.recording.title || "")}">▶ ${esc(t(l, "tv_recording"))}</button>` : "",
+    m.url ? `<a href="${esc(m.url)}" target="_blank" rel="noopener noreferrer">${esc(t(l, "tv_site"))} ↗</a>` : "",
+  ].filter(Boolean).join("");
+  const sp = m.speaker;
+  const speaker = sp?.name && config.show_speaker !== false
+    ? `<div class="speaker">${httpsOrNull(sp.photo_url) ? `<img class="face" src="${esc(sp.photo_url)}" alt="" loading="lazy">` : ""}<div class="who-now"><div class="k">${esc(t(l, "tv_speaking"))}</div><div class="name">${link(sp.name, memberUrl({ member_id: sp.member_id }))}${sp.party ? ` <span class="party">${esc(sp.party)}</span>` : ""}</div>${sp.minister || sp.started ? `<div class="sub">${esc([sp.minister, sp.started ? t(l, "live_since", { time: isoTime(hass, sp.started) }) : ""].filter(Boolean).join(" · "))}</div>` : ""}</div></div>`
+    : "";
+  const item = m.item?.title && config.show_speaker !== false
+    ? `<div class="now-item"><span class="k">${esc(t(l, "tv_item"))}</span> ${esc(m.item.title)}${m.item.stage ? ` <span class="sub">· ${esc(m.item.stage)}</span>` : ""}</div>`
+    : "";
+  const infoTitle = m.mode === "off" ? title : m.title;
+  const infoSub = m.mode === "live" ? m.sub : "";
+  return `<div class="title" data-entity="${esc(entity)}">${esc(infoTitle)}</div>${infoSub ? `<div class="sub">${esc(infoSub)}</div>` : ""}${speaker}${item}${links ? `<div class="links">${links}</div>` : ""}<div class="note" hidden></div>`;
 }
 
 let hlsLoading;
@@ -1401,6 +1428,14 @@ const TV_STYLE = `
                 cursor: pointer; box-shadow: 0 4px 18px rgba(0,0,0,.4); padding-left: 6px; }
   button.play:hover { background: #b71c1c; }
   .info { padding: 10px 16px 14px; }
+  .speaker { display: flex; align-items: center; gap: 10px; margin-top: 10px; padding: 8px 10px;
+             border-radius: 10px; background: var(--secondary-background-color, rgba(0,0,0,.04)); }
+  .speaker .face { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; object-position: 50% 15%; flex: none; }
+  .speaker .k, .now-item .k { font-size: .7em; text-transform: uppercase; letter-spacing: .08em;
+                               color: #d32f2f; font-weight: 600; }
+  .speaker .name { font-weight: 500; }
+  .speaker .party { font-size: .8em; color: var(--secondary-text-color); }
+  .now-item { font-size: .85em; margin-top: 8px; }
   .info .title { font-size: 1em; font-weight: 500; }
   .info .sub { font-size: .82em; color: var(--secondary-text-color); margin-top: 2px; }
   .links { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 8px; font-size: .85em; }
@@ -1438,38 +1473,42 @@ class EduskuntaTvCard extends EduskuntaBase {
     const entity = deviceId ? discover(this._hass, deviceId).live_broadcast : undefined;
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
     if (!entity) {
+      this._screenKey = undefined;
       this.shadowRoot.innerHTML = `<style>${STYLE}</style><ha-card><div class="empty">${esc(t(l, "no_chamber"))}</div></ha-card>`;
       return;
     }
     const m = tvModel(l, this._hass, this._state(entity));
     // A stream that is playing keeps playing until the broadcast changes.
     if (this._playing && this._playing !== m.stream && this._playing !== m.recording?.stream) this._stop();
-    const key = JSON.stringify([m, this._config, l, Boolean(this._playing)]);
-    if (key === this._key) return;
-    this._key = key;
-    if (this._playing) return;
     const title = this._config.title ?? t(l, "tv");
-    const badge = m.mode === "live" ? `<span class="live-badge tv-badge"><span class="pulse"></span>${esc(t(l, "live"))}</span>` : "";
-    const overlay = m.mode === "next"
-      ? `<div class="shade"></div><div class="overlay"><div class="k">${esc(t(l, "tv_next"))}</div><div class="when">${esc(m.when)}</div><div class="in">${esc(m.sub)}</div></div>`
-      : m.mode === "off" ? `<div class="shade"></div><div class="overlay"><div class="when">${esc(m.title)}</div></div>` : "";
-    const play = m.stream ? `<button class="play" data-stream="${esc(m.stream)}" aria-label="${esc(t(l, "tv_play"))}">▶</button>` : "";
-    const links = [
-      m.recording && this._config.show_recording !== false
-        ? `<button class="rec" data-stream="${esc(m.recording.stream)}" title="${esc(m.recording.title || "")}">▶ ${esc(t(l, "tv_recording"))}</button>` : "",
-      m.url ? `<a href="${esc(m.url)}" target="_blank" rel="noopener noreferrer">${esc(t(l, "tv_site"))} ↗</a>` : "",
-    ].filter(Boolean).join("");
-    const infoTitle = m.mode === "off" ? title : m.title;
-    const infoSub = m.mode === "live" ? m.sub : "";
-    this.shadowRoot.innerHTML = `<style>${STYLE}${TV_STYLE}</style><ha-card>
-      <div class="screen" style="background-image:url('${esc(m.poster)}')">${overlay}${badge}<span class="brand">${esc(title)}</span>${play}</div>
-      <div class="info"><div class="title" data-entity="${esc(entity)}">${esc(infoTitle)}</div>${infoSub ? `<div class="sub">${esc(infoSub)}</div>` : ""}${links ? `<div class="links">${links}</div>` : ""}<div class="note" hidden></div></div>
-    </ha-card>`;
-    this.shadowRoot.querySelector("[data-entity]")?.addEventListener("click", () => this._moreInfo(entity));
-    this.shadowRoot.querySelectorAll("[data-stream]").forEach((el) => {
+    const screenKey = JSON.stringify([m.mode, m.poster, m.stream, m.when, m.sub, m.title, title, l]);
+    if (screenKey !== this._screenKey && !this._playing) {
+      this._screenKey = screenKey;
+      this._infoKey = undefined;
+      const badge = m.mode === "live" ? `<span class="live-badge tv-badge"><span class="pulse"></span>${esc(t(l, "live"))}</span>` : "";
+      const overlay = m.mode === "next"
+        ? `<div class="shade"></div><div class="overlay"><div class="k">${esc(t(l, "tv_next"))}</div><div class="when">${esc(m.when)}</div><div class="in">${esc(m.sub)}</div></div>`
+        : m.mode === "off" ? `<div class="shade"></div><div class="overlay"><div class="when">${esc(m.title)}</div></div>` : "";
+      const play = m.stream ? `<button class="play" data-stream="${esc(m.stream)}" aria-label="${esc(t(l, "tv_play"))}">▶</button>` : "";
+      this.shadowRoot.innerHTML = `<style>${STYLE}${TV_STYLE}</style><ha-card>
+        <div class="screen" style="background-image:url('${esc(m.poster)}')">${overlay}${badge}<span class="brand">${esc(title)}</span>${play}</div>
+        <div class="info"></div>
+      </ha-card>`;
+      this.shadowRoot.querySelector("button.play")?.addEventListener("click", () => this._play(m.stream, m.url, l));
+      if (m.mode === "live" && m.stream && this._config.autoplay) this._play(m.stream, m.url, l, true);
+    }
+    // The text under the picture (current speaker, item) updates without touching the video.
+    const infoKey = JSON.stringify([m, this._config, l]);
+    if (infoKey === this._infoKey) return;
+    this._infoKey = infoKey;
+    const info = this.shadowRoot.querySelector(".info");
+    if (!info) return;
+    info.innerHTML = tvInfo(l, this._hass, m, title, entity, this._config);
+    info.querySelector("[data-entity]")?.addEventListener("click", () => this._moreInfo(entity));
+    info.querySelectorAll("button[data-stream]").forEach((el) => {
       el.addEventListener("click", () => this._play(el.dataset.stream, m.url, l));
     });
-    if (m.mode === "live" && m.stream && this._config.autoplay) this._play(m.stream, m.url, l, true);
+    info.querySelectorAll("img.face").forEach((img) => img.addEventListener("error", () => img.remove()));
   }
 
   async _play(stream, url, l, muted = false) {
@@ -1602,15 +1641,17 @@ class EduskuntaTvEditor extends EduskuntaEditor {
     { name: "title", selector: { text: {} } },
     { name: "autoplay", selector: { boolean: {} } },
     { name: "show_recording", selector: { boolean: {} } },
+    { name: "show_speaker", selector: { boolean: {} } },
   ];
 
   static labels = {
     ...EduskuntaEditor.labels,
     autoplay: "Start a live broadcast automatically (muted)",
     show_recording: "Offer the latest plenary recording when nothing is live",
+    show_speaker: "Show who is speaking now and the item being handled",
   };
 
-  static defaults = { autoplay: false, show_recording: true };
+  static defaults = { autoplay: false, show_recording: true, show_speaker: true };
 }
 
 if (!customElements.get("eduskunta-member-card")) {

@@ -535,3 +535,33 @@ test("TV card renders a play button for a live stream", () => {
   assert.match(html, /button class="play" data-stream="https:\/\/x\.videosync\.fi\/a\/playlist\.m3u8"/);
   assert.match(html, /Eduskunta TV/);
 });
+
+test("TV card shows the current speaker and keeps the video when the speaker changes", () => {
+  const hass = hassFixture();
+  hass.entities["binary_sensor.ek_live"] = reg("binary_sensor.ek_live", "live_broadcast", "ch");
+  const attrs = (name, id) => ({
+    ...liveState().attributes, stream_url: "https://x.videosync.fi/a/playlist.m3u8",
+    current_speaker: { member_id: id, name, party: "kok", minister: null, started: "2026-12-17T19:39:52+00:00", photo_url: `https://www.eduskunta.fi/api/memberImages/${id}/jpg` },
+    current_item: { id: "3.3", title: "Pääluokka 32", stage: "Ainoa käsittely" },
+  });
+  hass.states["binary_sensor.ek_live"] = { state: "on", attributes: attrs("Juha Hänninen", "1537") };
+  hass.locale = { language: "fi", time_zone: "server" };
+  hass.config = { time_zone: "Europe/Helsinki", country: "FI" };
+  const card = document.createElement("eduskunta-tv-card");
+  card.setConfig({});
+  card.hass = hass;
+  let html = card.shadowRoot.innerHTML;
+  assert.match(html, /Puhuu nyt/);
+  assert.match(html, /Juha Hänninen<\/a> <span class="party">kok<\/span>/);
+  assert.match(html, /alkoi 21\.39/);
+  assert.match(html, /Käsittelyssä:<\/span> Pääluokka 32 <span class="sub">· Ainoa käsittely/);
+  const screen = card.shadowRoot.querySelector(".screen");
+  hass.states = { ...hass.states, "binary_sensor.ek_live": { state: "on", attributes: attrs("Lauri Lyly", "1511") } };
+  card.hass = { ...hass };
+  html = card.shadowRoot.innerHTML;
+  assert.match(html, /Lauri Lyly/);
+  assert.equal(card.shadowRoot.querySelector(".screen"), screen, "the picture/video is not rebuilt");
+  card.setConfig({ show_speaker: false });
+  card.hass = { ...hass };
+  assert.doesNotMatch(card.shadowRoot.innerHTML, /Puhuu nyt/);
+});
