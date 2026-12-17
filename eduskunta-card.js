@@ -7,7 +7,7 @@
  * - custom:eduskunta-chamber-card  the latest plenary vote of the whole chamber
  */
 
-const CARD_VERSION = "0.1.10";
+const CARD_VERSION = "0.1.11";
 const DOMAIN = "eduskunta";
 
 export const BALLOT_COLORS = {
