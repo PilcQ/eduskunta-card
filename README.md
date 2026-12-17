@@ -78,7 +78,24 @@ show_speakers: true
 show_live: true
 ```
 
-Both cards find the integration's entities by themselves, have a visual editor, and open the entity's history when you click a value.
+### Eduskunta TV: `custom:eduskunta-tv-card`
+
+<p align="center"><img src="https://raw.githubusercontent.com/PilcQ/eduskunta-card/main/images/tv.png" alt="Eduskunta TV card: live and next broadcast" width="820"></p>
+<p align="center"><sub>Live (left) and off air (right), with example data. In Home Assistant the picture is the broadcast's own preview image.</sub></p>
+
+- **Live:** the broadcast's picture with a pulsing **SUORA** badge and a big play button. Press it and the plenary session (or question time, or a public committee hearing) plays right in the card, with sound.
+- **Off air:** a calm picture of Parliament with **Seuraava suora lähetys**, the date and time and a countdown, for example *13 t 4 min kuluttua*, and a button to watch the latest plenary session as a recording.
+- A link opens the broadcast on verkkolahetys.eduskunta.fi.
+- The stream plays natively in Safari and the iOS app. Other browsers use [hls.js](https://github.com/video-dev/hls.js) (Apache-2.0), which the integration serves from your own Home Assistant, so no third-party CDN is contacted.
+
+```yaml
+type: custom:eduskunta-tv-card
+title: Eduskunta TV      # optional
+autoplay: false          # true starts a live broadcast automatically, muted
+show_recording: true     # offer the latest plenary recording when nothing is live
+```
+
+The cards find the integration's entities by themselves, have a visual editor, and open the entity's history when you click a value.
 
 Dates, times and numbers follow your Home Assistant settings: the **Date format**, **Time format** and **Number format** in your user profile, and the home **Country** under Settings → System → General. With the default "use language setting", a Finnish home shows `15.12.2026 10.31` and `93,9 %`, also when the interface language is English.
 

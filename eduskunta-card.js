@@ -5,9 +5,10 @@
  *
  * - custom:eduskunta-member-card   one member of parliament
  * - custom:eduskunta-chamber-card  the latest plenary vote of the whole chamber, live broadcasts
+ * - custom:eduskunta-tv-card       Eduskunta TV: the live broadcast, or when the next one starts
  */
 
-const CARD_VERSION = "0.5.0";
+const CARD_VERSION = "0.6.0";
 const DOMAIN = "eduskunta";
 
 export const BALLOT_COLORS = {
@@ -135,6 +136,18 @@ const STRINGS = {
     ch_press: "Press conference",
     ch_video: "Video",
     ch_group: "Parliamentary group",
+    tv: "Eduskunta TV",
+    tv_next: "Next live broadcast",
+    tv_off: "No live broadcast right now",
+    tv_soon: "starting soon",
+    tv_in_min: "in {m} min",
+    tv_in_hours: "in {h} h {m} min",
+    tv_in_days: "in {d} days",
+    tv_tomorrow: "tomorrow",
+    tv_recording: "Watch the latest session",
+    tv_play: "Play",
+    tv_site: "Open verkkolahetys.eduskunta.fi",
+    tv_unsupported: "This browser can't play the stream here. Open it on verkkolahetys.eduskunta.fi.",
     no_chamber: "Eduskunta integration not found. Add it first.",
   },
   fi: {
@@ -254,6 +267,18 @@ const STRINGS = {
     ch_press: "Tiedotustilaisuus",
     ch_video: "Video",
     ch_group: "Eduskuntaryhmä",
+    tv: "Eduskunta TV",
+    tv_next: "Seuraava suora lähetys",
+    tv_off: "Ei suoraa lähetystä juuri nyt",
+    tv_soon: "alkaa pian",
+    tv_in_min: "{m} min kuluttua",
+    tv_in_hours: "{h} t {m} min kuluttua",
+    tv_in_days: "{d} päivän kuluttua",
+    tv_tomorrow: "huomenna",
+    tv_recording: "Katso edellinen istunto",
+    tv_play: "Toista",
+    tv_site: "Avaa verkkolahetys.eduskunta.fi",
+    tv_unsupported: "Tämä selain ei pysty toistamaan lähetystä tässä. Avaa se verkkolahetys.eduskunta.fi:ssä.",
     no_chamber: "Eduskunta-integraatiota ei löytynyt. Lisää se ensin.",
   },
   sv: {
@@ -373,6 +398,18 @@ const STRINGS = {
     ch_press: "Presskonferens",
     ch_video: "Video",
     ch_group: "Riksdagsgrupp",
+    tv: "Riksdags-TV",
+    tv_next: "Nästa direktsändning",
+    tv_off: "Ingen direktsändning just nu",
+    tv_soon: "börjar snart",
+    tv_in_min: "om {m} min",
+    tv_in_hours: "om {h} h {m} min",
+    tv_in_days: "om {d} dagar",
+    tv_tomorrow: "i morgon",
+    tv_recording: "Se senaste plenum",
+    tv_play: "Spela upp",
+    tv_site: "Öppna verkkolahetys.eduskunta.fi",
+    tv_unsupported: "Den här webbläsaren kan inte spela upp sändningen här. Öppna den på verkkolahetys.eduskunta.fi.",
     no_chamber: "Integrationen Eduskunta hittades inte. Lägg till den först.",
   },
 };
@@ -1265,6 +1302,209 @@ class EduskuntaChamberCard extends EduskuntaBase {
   }
 }
 
+
+const TV_SITE = "https://verkkolahetys.eduskunta.fi/fi";
+const TV_DEFAULT_IMAGE = "https://cdn.videosync.fi/events/eduskunta/common/images/2026_taysistunto1080p.jpeg";
+const HLS_SCRIPT = "/eduskunta/hls.light.min.js";
+
+function httpsOrNull(url) {
+  return typeof url === "string" && /^https:\/\//.test(url) ? url : null;
+}
+
+/** "in 3 h 20 min", "starting soon", "tomorrow"… until an ISO time. */
+export function countdown(l, iso, now = new Date()) {
+  const ms = new Date(iso || "").getTime() - now.getTime();
+  if (Number.isNaN(ms)) return "";
+  const mins = Math.round(ms / 60000);
+  if (mins <= 5) return t(l, "tv_soon");
+  if (mins < 60) return t(l, "tv_in_min", { m: mins });
+  if (mins < 24 * 60) return t(l, "tv_in_hours", { h: Math.floor(mins / 60), m: mins % 60 });
+  const days = Math.round(mins / (24 * 60));
+  return days <= 1 ? t(l, "tv_tomorrow") : t(l, "tv_in_days", { d: days });
+}
+
+/**
+ * What the TV card shows: { mode: "live" | "next" | "off", title, sub, poster, stream, url,
+ * recording: {title, stream, url} | null }.
+ */
+export function tvModel(l, hass, state, now = new Date()) {
+  const a = state?.attributes || {};
+  const rec = a.latest_recording;
+  const recording = rec && httpsOrNull(rec.stream_url)
+    ? { title: rec.title, stream: rec.stream_url, url: httpsOrNull(rec.url), poster: httpsOrNull(rec.image) }
+    : null;
+  if (state?.state === "on" && httpsOrNull(a.url)) {
+    return {
+      mode: "live",
+      title: a.title || "",
+      sub: [
+        (a.title || "").toLowerCase().startsWith(t(l, `ch_${a.channel}`).toLowerCase()) ? "" : t(l, `ch_${a.channel}`),
+        a.start ? t(l, "live_since", { time: isoTime(hass, a.start) }) : "",
+      ].filter(Boolean).join(" · "),
+      poster: httpsOrNull(a.image) || TV_DEFAULT_IMAGE,
+      stream: httpsOrNull(a.stream_url),
+      url: httpsOrNull(a.url),
+      recording: null,
+    };
+  }
+  const next = a.next;
+  if (next?.start) {
+    return {
+      mode: "next",
+      title: next.title || "",
+      when: formatDateTime(hass, next.start),
+      sub: countdown(l, next.start, now),
+      poster: httpsOrNull(next.image) || TV_DEFAULT_IMAGE,
+      stream: null,
+      url: httpsOrNull(next.url),
+      recording,
+    };
+  }
+  return { mode: "off", title: t(l, "tv_off"), sub: "", poster: recording?.poster || TV_DEFAULT_IMAGE, stream: null, url: TV_SITE, recording };
+}
+
+let hlsLoading;
+function loadHls() {
+  if (window.Hls) return Promise.resolve(window.Hls);
+  if (!hlsLoading) {
+    hlsLoading = new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = HLS_SCRIPT;
+      script.onload = () => (window.Hls ? resolve(window.Hls) : reject(new Error("hls.js missing")));
+      script.onerror = () => { hlsLoading = undefined; reject(new Error("hls.js not served")); };
+      document.head.appendChild(script);
+    });
+  }
+  return hlsLoading;
+}
+
+const TV_STYLE = `
+  ha-card { padding: 0; overflow: hidden; }
+  .screen { position: relative; aspect-ratio: 16 / 9; background: #0b1d33 center / cover no-repeat; }
+  .screen video { position: absolute; inset: 0; width: 100%; height: 100%; background: #000; }
+  .shade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0,0,0,.05) 35%, rgba(0,0,0,.78)); }
+  .overlay { position: absolute; left: 16px; right: 16px; bottom: 14px; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.6); }
+  .overlay .k { font-size: .78em; text-transform: uppercase; letter-spacing: .08em; opacity: .85; }
+  .overlay .when { font-size: 1.45em; font-weight: 600; margin-top: 2px; }
+  .overlay .in { font-size: .9em; opacity: .9; }
+  .brand { position: absolute; top: 12px; right: 14px; color: #fff; font-weight: 700; font-size: .8em;
+           letter-spacing: .06em; text-shadow: 0 1px 3px rgba(0,0,0,.6); opacity: .9; }
+  .tv-badge { position: absolute; top: 12px; left: 12px; }
+  .live-badge { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; border-radius: 6px;
+                background: #d32f2f; color: #fff; font-size: .72em; font-weight: 700; letter-spacing: .08em; }
+  .pulse { width: 7px; height: 7px; border-radius: 50%; background: currentColor;
+           animation: edk-pulse 1.6s ease-in-out infinite; }
+  @keyframes edk-pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .35; transform: scale(.7); } }
+  @media (prefers-reduced-motion: reduce) { .pulse { animation: none; } }
+  button.play { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 68px; height: 68px;
+                border-radius: 50%; border: none; background: rgba(211,47,47,.92); color: #fff; font-size: 28px;
+                cursor: pointer; box-shadow: 0 4px 18px rgba(0,0,0,.4); padding-left: 6px; }
+  button.play:hover { background: #b71c1c; }
+  .info { padding: 10px 16px 14px; }
+  .info .title { font-size: 1em; font-weight: 500; }
+  .info .sub { font-size: .82em; color: var(--secondary-text-color); margin-top: 2px; }
+  .links { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 8px; font-size: .85em; }
+  .links a, .links button { color: var(--primary-color); text-decoration: none; background: none; border: none;
+                            padding: 0; font: inherit; cursor: pointer; text-align: left; }
+  .note { font-size: .8em; color: var(--secondary-text-color); margin-top: 6px; }
+`;
+
+class EduskuntaTvCard extends EduskuntaBase {
+  static getConfigElement() {
+    return document.createElement("eduskunta-tv-card-editor");
+  }
+
+  static getStubConfig() {
+    return {};
+  }
+
+  getCardSize() {
+    return 5;
+  }
+
+  disconnectedCallback() {
+    this._stop();
+  }
+
+  _stop() {
+    if (this._hls) { this._hls.destroy(); this._hls = undefined; }
+    this._playing = undefined;
+  }
+
+  _render() {
+    if (!this._config || !this._hass) return;
+    const l = lang(this._hass);
+    const deviceId = findDevices(this._hass).chamber;
+    const entity = deviceId ? discover(this._hass, deviceId).live_broadcast : undefined;
+    if (!this.shadowRoot) this.attachShadow({ mode: "open" });
+    if (!entity) {
+      this.shadowRoot.innerHTML = `<style>${STYLE}</style><ha-card><div class="empty">${esc(t(l, "no_chamber"))}</div></ha-card>`;
+      return;
+    }
+    const m = tvModel(l, this._hass, this._state(entity));
+    // A stream that is playing keeps playing until the broadcast changes.
+    if (this._playing && this._playing !== m.stream && this._playing !== m.recording?.stream) this._stop();
+    const key = JSON.stringify([m, this._config, l, Boolean(this._playing)]);
+    if (key === this._key) return;
+    this._key = key;
+    if (this._playing) return;
+    const title = this._config.title ?? t(l, "tv");
+    const badge = m.mode === "live" ? `<span class="live-badge tv-badge"><span class="pulse"></span>${esc(t(l, "live"))}</span>` : "";
+    const overlay = m.mode === "next"
+      ? `<div class="shade"></div><div class="overlay"><div class="k">${esc(t(l, "tv_next"))}</div><div class="when">${esc(m.when)}</div><div class="in">${esc(m.sub)}</div></div>`
+      : m.mode === "off" ? `<div class="shade"></div><div class="overlay"><div class="when">${esc(m.title)}</div></div>` : "";
+    const play = m.stream ? `<button class="play" data-stream="${esc(m.stream)}" aria-label="${esc(t(l, "tv_play"))}">▶</button>` : "";
+    const links = [
+      m.recording && this._config.show_recording !== false
+        ? `<button class="rec" data-stream="${esc(m.recording.stream)}" title="${esc(m.recording.title || "")}">▶ ${esc(t(l, "tv_recording"))}</button>` : "",
+      m.url ? `<a href="${esc(m.url)}" target="_blank" rel="noopener noreferrer">${esc(t(l, "tv_site"))} ↗</a>` : "",
+    ].filter(Boolean).join("");
+    const infoTitle = m.mode === "off" ? title : m.title;
+    const infoSub = m.mode === "live" ? m.sub : "";
+    this.shadowRoot.innerHTML = `<style>${STYLE}${TV_STYLE}</style><ha-card>
+      <div class="screen" style="background-image:url('${esc(m.poster)}')">${overlay}${badge}<span class="brand">${esc(title)}</span>${play}</div>
+      <div class="info"><div class="title" data-entity="${esc(entity)}">${esc(infoTitle)}</div>${infoSub ? `<div class="sub">${esc(infoSub)}</div>` : ""}${links ? `<div class="links">${links}</div>` : ""}<div class="note" hidden></div></div>
+    </ha-card>`;
+    this.shadowRoot.querySelector("[data-entity]")?.addEventListener("click", () => this._moreInfo(entity));
+    this.shadowRoot.querySelectorAll("[data-stream]").forEach((el) => {
+      el.addEventListener("click", () => this._play(el.dataset.stream, m.url, l));
+    });
+    if (m.mode === "live" && m.stream && this._config.autoplay) this._play(m.stream, m.url, l, true);
+  }
+
+  async _play(stream, url, l, muted = false) {
+    const screen = this.shadowRoot.querySelector(".screen");
+    if (!screen || !stream) return;
+    this._stop();
+    const video = document.createElement("video");
+    video.controls = true;
+    video.playsInline = true;
+    video.muted = muted;
+    video.autoplay = true;
+    screen.querySelector("button.play")?.remove();
+    screen.querySelectorAll(".shade, .overlay").forEach((el) => el.remove());
+    screen.appendChild(video);
+    this._playing = stream;
+    try {
+      if (video.canPlayType("application/vnd.apple.mpegurl")) {
+        video.src = stream;
+      } else {
+        const Hls = await loadHls();
+        if (!Hls.isSupported()) throw new Error("no MSE");
+        this._hls = new Hls({ lowLatencyMode: false });
+        this._hls.loadSource(stream);
+        this._hls.attachMedia(video);
+      }
+      await video.play().catch(() => undefined);
+    } catch (err) {
+      video.remove();
+      this._playing = undefined;
+      const note = this.shadowRoot.querySelector(".note");
+      if (note) { note.hidden = false; note.textContent = t(l, "tv_unsupported"); }
+    }
+  }
+}
+
 class EduskuntaEditor extends HTMLElement {
   static schema = [
     { name: "device_id", selector: { device: { integration: DOMAIN } } },
@@ -1357,11 +1597,29 @@ class EduskuntaChamberEditor extends EduskuntaEditor {
   static defaults = { show_session: true, show_groups: true, show_recent: true, show_agenda: true, show_meetings: true, show_speakers: true, show_live: true };
 }
 
+class EduskuntaTvEditor extends EduskuntaEditor {
+  static schema = [
+    { name: "title", selector: { text: {} } },
+    { name: "autoplay", selector: { boolean: {} } },
+    { name: "show_recording", selector: { boolean: {} } },
+  ];
+
+  static labels = {
+    ...EduskuntaEditor.labels,
+    autoplay: "Start a live broadcast automatically (muted)",
+    show_recording: "Offer the latest plenary recording when nothing is live",
+  };
+
+  static defaults = { autoplay: false, show_recording: true };
+}
+
 if (!customElements.get("eduskunta-member-card")) {
   customElements.define("eduskunta-member-card", EduskuntaMemberCard);
   customElements.define("eduskunta-chamber-card", EduskuntaChamberCard);
   customElements.define("eduskunta-card-editor", EduskuntaEditor);
   customElements.define("eduskunta-chamber-card-editor", EduskuntaChamberEditor);
+  customElements.define("eduskunta-tv-card", EduskuntaTvCard);
+  customElements.define("eduskunta-tv-card-editor", EduskuntaTvEditor);
   window.customCards = window.customCards || [];
   window.customCards.push(
     {
@@ -1375,6 +1633,13 @@ if (!customElements.get("eduskunta-member-card")) {
       type: "eduskunta-chamber-card",
       name: "Eduskunta: plenary",
       description: "Latest plenary vote, live broadcast, agenda, committee meetings and active speakers.",
+      preview: true,
+      documentationURL: "https://github.com/PilcQ/eduskunta-card",
+    },
+    {
+      type: "eduskunta-tv-card",
+      name: "Eduskunta TV",
+      description: "Watch Parliament live in the card, or see when the next live broadcast starts.",
       preview: true,
       documentationURL: "https://github.com/PilcQ/eduskunta-card",
     },

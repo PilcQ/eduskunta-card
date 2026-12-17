@@ -496,3 +496,42 @@ test("chamber card renders the live banner", () => {
   card.hass = hass;
   assert.ok(!card.shadowRoot.innerHTML.includes('class="live"'));
 });
+
+test("countdown to the next broadcast", () => {
+  const now = new Date("2026-12-17T20:00:00Z");
+  assert.equal(mod.countdown("fi", "2026-12-17T20:03:00Z", now), "alkaa pian");
+  assert.equal(mod.countdown("fi", "2026-12-17T20:40:00Z", now), "40 min kuluttua");
+  assert.equal(mod.countdown("fi", "2026-12-18T08:00:00Z", now), "12 t 0 min kuluttua");
+  assert.equal(mod.countdown("en", "2026-12-19T08:00:00Z", now), "in 2 days");
+  assert.equal(mod.countdown("sv", "2026-12-18T20:00:00Z", now), "i morgon");
+});
+
+test("TV model: live, next and off air", () => {
+  const live = mod.tvModel("fi", hkiHass, { state: "on", attributes: { ...liveState().attributes, stream_url: "https://x.videosync.fi/a/playlist.m3u8", image: "https://cdn.videosync.fi/i.jpg" } });
+  assert.equal(live.mode, "live");
+  assert.equal(live.stream, "https://x.videosync.fi/a/playlist.m3u8");
+  assert.equal(live.sub, "alkoi 10.00");
+  const next = mod.tvModel("fi", hkiHass, liveState("off"), new Date("2026-12-17T20:00:00Z"));
+  assert.equal(next.mode, "next");
+  assert.equal(next.when, "18.12.2026 10.00");
+  assert.equal(next.sub, "12 t 0 min kuluttua");
+  assert.match(next.poster, /^https:\/\/cdn\.videosync\.fi\//);
+  const off = mod.tvModel("en", hkiHass, { state: "off", attributes: { next: null, latest_recording: { title: "Plenary", stream_url: "https://v/x.m3u8", url: "https://verkkolahetys.eduskunta.fi/fi/x" } } });
+  assert.equal(off.mode, "off");
+  assert.equal(off.title, "No live broadcast right now");
+  assert.equal(off.recording.stream, "https://v/x.m3u8");
+  assert.equal(mod.tvModel("fi", hkiHass, { state: "on", attributes: { url: "javascript:alert(1)" } }).mode, "off");
+});
+
+test("TV card renders a play button for a live stream", () => {
+  const hass = hassFixture();
+  hass.entities["binary_sensor.ek_live"] = reg("binary_sensor.ek_live", "live_broadcast", "ch");
+  hass.states["binary_sensor.ek_live"] = { state: "on", attributes: { ...liveState().attributes, stream_url: "https://x.videosync.fi/a/playlist.m3u8" } };
+  const card = document.createElement("eduskunta-tv-card");
+  card.setConfig({});
+  card.hass = hass;
+  const html = card.shadowRoot.innerHTML;
+  assert.match(html, /class="live-badge tv-badge"/);
+  assert.match(html, /button class="play" data-stream="https:\/\/x\.videosync\.fi\/a\/playlist\.m3u8"/);
+  assert.match(html, /Eduskunta TV/);
+});
