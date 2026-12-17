@@ -292,3 +292,39 @@ test("member card shows the photo unless turned off", () => {
   card.setConfig({ show_photo: false });
   assert.doesNotMatch(card.shadowRoot.innerHTML, /class="photo"/);
 });
+
+test("interests section lists declarations and gifts", () => {
+  const html = mod.interestsSection("fi", fiHass, {
+    state: "2",
+    attributes: {
+      year: "2025",
+      interests: [{ heading: "Hallinto- ja luottamustehtävät", items: ["Esimerkki Oy, hallituksen jäsen", "<b>x</b>"] }],
+      income: [],
+      gifts: [{ giver: "Esimerkkiyhdistys", description: "Seminaari", value: 1195, year: "2026" }],
+      source_url: "https://www.eduskunta.fi/kansanedustajat-ja-toimielimet/kansanedustajat/1",
+    },
+  });
+  assert.match(html, /<details class="more" data-key="interests">/);
+  assert.match(html, /Sidonnaisuudet 2025/);
+  assert.match(html, /Esimerkki Oy, hallituksen jäsen/);
+  assert.match(html, /&lt;b&gt;x&lt;\/b&gt;/);
+  assert.match(html, /Esimerkkiyhdistys – Seminaari · 1\s195 € · 2026/);
+});
+
+test("funding section shows totals and donors, or that nothing was declared", () => {
+  const html = mod.fundingSection("fi", fiHass, {
+    state: "22278.92",
+    attributes: {
+      election: 2023, declared: true, total_costs: 22278.92, total_funding: 22278.92, own_funds: 4822.92, party: null,
+      donors: [{ name: "Liisa Lahjoittaja", amount: 7480, source: "private_persons" }],
+      source_url: "https://www.vaalirahoitusvalvonta.fi/x",
+    },
+  }, true);
+  assert.match(html, /<details class="more" data-key="funding" open>/);
+  assert.match(html, /Vaalirahoitus 2023 <span class="count">kulut 22\s279 €/);
+  assert.match(html, /Omat varat<\/div><div class="r">4\s823 €/);
+  assert.doesNotMatch(html, />Puolue</);
+  assert.match(html, /Liisa Lahjoittaja <span class="sub">Yksityishenkilöt/);
+  const none = mod.fundingSection("en", fiHass, { state: "unknown", attributes: { election: 2023, declared: false } });
+  assert.match(none, /No campaign funding disclosure for the 2023 election/);
+});

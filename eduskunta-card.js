@@ -7,7 +7,7 @@
  * - custom:eduskunta-chamber-card  the latest plenary vote of the whole chamber
  */
 
-const CARD_VERSION = "0.1.11";
+const CARD_VERSION = "0.2.0";
 const DOMAIN = "eduskunta";
 
 export const BALLOT_COLORS = {
@@ -50,6 +50,24 @@ const STRINGS = {
     rc_absent_personal: "Away {d} · personal reason",
     rc_absent: "Away {d} · no reason given",
     rc_count: "Away {n}/{total} sessions",
+    interests: "Declared interests",
+    gifts: "Gifts and trips",
+    income: "Income outside the mandate",
+    funding_title: "Campaign funding {year}",
+    costs: "Costs",
+    funding_total: "Funding",
+    own_funds: "Own funds",
+    loans: "Loans",
+    private_persons: "Private persons",
+    companies: "Companies",
+    party: "Party",
+    party_associations: "Party associations",
+    other: "Others",
+    mediated: "Mediated support",
+    donors: "Donors of €1,500 or more",
+    no_funding: "No campaign funding disclosure for the {year} election",
+    nothing_declared: "Nothing to declare",
+    source: "Source",
     in_session: "In session",
     session_today: "Plenary session today",
     at_time: "at {time}",
@@ -96,6 +114,24 @@ const STRINGS = {
     rc_absent_personal: "Poissa {d} · henkilökohtainen syy",
     rc_absent: "Poissa {d} · syytä ei merkitty",
     rc_count: "Poissa {n}/{total} istunnosta",
+    interests: "Sidonnaisuudet",
+    gifts: "Lahjat ja matkat",
+    income: "Edustajantoimen ulkopuoliset tulot",
+    funding_title: "Vaalirahoitus {year}",
+    costs: "Kulut",
+    funding_total: "Rahoitus",
+    own_funds: "Omat varat",
+    loans: "Lainat",
+    private_persons: "Yksityishenkilöt",
+    companies: "Yritykset",
+    party: "Puolue",
+    party_associations: "Puolueyhdistykset",
+    other: "Muut tahot",
+    mediated: "Välitetty tuki",
+    donors: "Vähintään 1 500 euron tukijat",
+    no_funding: "Ei vaalirahoitusilmoitusta vuoden {year} vaaleista",
+    nothing_declared: "Ei ilmoitettavaa",
+    source: "Lähde",
     in_session: "Istuntokausi",
     session_today: "Täysistunto tänään",
     at_time: "klo {time}",
@@ -142,6 +178,24 @@ const STRINGS = {
     rc_absent_personal: "Frånvarande {d} · personliga skäl",
     rc_absent: "Frånvarande {d} · inget skäl angivet",
     rc_count: "Frånvarande {n}/{total} plenum",
+    interests: "Bindningar",
+    gifts: "Gåvor och resor",
+    income: "Inkomster utanför uppdraget",
+    funding_title: "Valfinansiering {year}",
+    costs: "Kostnader",
+    funding_total: "Finansiering",
+    own_funds: "Egna medel",
+    loans: "Lån",
+    private_persons: "Privatpersoner",
+    companies: "Företag",
+    party: "Parti",
+    party_associations: "Partiföreningar",
+    other: "Övriga",
+    mediated: "Förmedlat stöd",
+    donors: "Bidragsgivare på minst 1 500 euro",
+    no_funding: "Ingen valfinansieringsanmälan för valet {year}",
+    nothing_declared: "Inget att anmäla",
+    source: "Källa",
     in_session: "Session pågår",
     session_today: "Plenum i dag",
     at_time: "kl. {time}",
@@ -359,6 +413,65 @@ export function rollCallChips(l, hass, state) {
   return chips;
 }
 
+function euros(hass, n) {
+  return n == null ? "–" : `${formatNumber(hass, n, 0)} €`;
+}
+
+function details(key, open, summary, body) {
+  return `<details class="more" data-key="${esc(key)}"${open ? " open" : ""}><summary>${summary}</summary><div class="more-body">${body}</div></details>`;
+}
+
+/** Collapsible declarations of interest: positions, holdings, income and gifts. */
+export function interestsSection(l, hass, state, open = false) {
+  if (!state || state.state === "unavailable" || state.state === "unknown") return "";
+  const a = state.attributes || {};
+  const groups = [...(a.interests || []), ...(a.income || [])];
+  const gifts = a.gifts || [];
+  const parts = groups.map(
+    (g) => `<div class="sub-label">${esc(g.heading)}</div><ul>${(g.items || []).map((i) => `<li>${esc(i)}</li>`).join("")}</ul>`,
+  );
+  if (gifts.length) {
+    parts.push(
+      `<div class="sub-label">${esc(t(l, "gifts"))} (${gifts.length})</div><ul>${gifts
+        .map((g) => `<li>${esc([g.giver, g.description].filter(Boolean).join(" – "))}${g.value != null ? ` · ${esc(euros(hass, g.value))}` : ""}${g.year ? ` · ${esc(g.year)}` : ""}</li>`)
+        .join("")}</ul>`,
+    );
+  }
+  if (!parts.length) parts.push(`<div class="sub">${esc(t(l, "nothing_declared"))}</div>`);
+  if (a.source_url) parts.push(`<div class="sub">${esc(t(l, "source"))}: ${link("eduskunta.fi", a.source_url)}</div>`);
+  const count = Number(state.state) || 0;
+  const summary = `${esc(t(l, "interests"))}${a.year ? ` ${esc(a.year)}` : ""} <span class="count">${count}${gifts.length ? ` · ${esc(t(l, "gifts").toLowerCase())} ${gifts.length}` : ""}</span>`;
+  return details("interests", open, summary, parts.join(""));
+}
+
+const FUNDING_ROWS = ["own_funds", "private_persons", "companies", "party", "party_associations", "other", "mediated", "loans"];
+
+/** Collapsible campaign funding disclosure of the latest election. */
+export function fundingSection(l, hass, state, open = false) {
+  if (!state || state.state === "unavailable") return "";
+  const a = state.attributes || {};
+  if (!a.election) return "";
+  const title = esc(t(l, "funding_title", { year: a.election }));
+  if (!a.declared) {
+    return details("funding", open, title, `<div class="sub">${esc(t(l, "no_funding", { year: a.election }))}</div>`);
+  }
+  const rows = [
+    ["costs", a.total_costs],
+    ["funding_total", a.total_funding],
+    ...FUNDING_ROWS.filter((k) => a[k]).map((k) => [k, a[k]]),
+  ]
+    .map(([k, v], i) => `<div class="${i < 2 ? "strong" : ""}">${esc(t(l, k))}</div><div class="r">${esc(euros(hass, v))}</div>`)
+    .join("");
+  const donors = (a.donors || []).length
+    ? `<div class="sub-label">${esc(t(l, "donors"))}</div><div class="table">${a.donors
+        .map((d) => `<div>${esc(d.name)} <span class="sub">${esc(t(l, d.source))}</span></div><div class="r">${esc(euros(hass, d.amount))}</div>`)
+        .join("")}</div>`
+    : "";
+  const source = a.source_url ? `<div class="sub">${esc(t(l, "source"))}: ${link("vaalirahoitusvalvonta.fi", a.source_url)}</div>` : "";
+  const summary = `${title} <span class="count">${esc(t(l, "costs").toLowerCase())} ${esc(euros(hass, a.total_costs))}</span>`;
+  return details("funding", open, summary, `<div class="table">${rows}</div>${donors}${source}`);
+}
+
 /** Status chips: in session, plenary today, or which break and until when. */
 export function sessionChips(l, hass, state) {
   if (!state || state.state === "unavailable" || state.state === "unknown") return [];
@@ -413,6 +526,15 @@ const STYLE = `
             color: var(--secondary-text-color); margin-top: 4px; }
   .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
   .section { margin-top: 12px; }
+  details.more { margin-top: 12px; border-top: 1px solid var(--divider-color, rgba(0,0,0,.12)); padding-top: 8px; }
+  details.more summary { cursor: pointer; font-size: 0.85em; color: var(--secondary-text-color); }
+  details.more .count { margin-left: 6px; color: var(--primary-text-color); }
+  .more-body { font-size: 0.85em; margin-top: 6px; }
+  .more-body ul { margin: 2px 0 8px; padding-left: 18px; }
+  .sub-label { font-weight: 500; margin-top: 6px; }
+  .table { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; margin: 4px 0 8px; }
+  .table .r { text-align: right; white-space: nowrap; }
+  .table .strong { font-weight: 500; }
   .section .label { font-size: 0.78em; color: var(--secondary-text-color); margin-bottom: 4px; }
   .result { font-size: 2em; font-weight: 600; cursor: pointer; }
   .groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(90px, 1fr)); gap: 4px; }
@@ -462,6 +584,14 @@ class EduskuntaBase extends HTMLElement {
     this.shadowRoot.innerHTML = `<style>${STYLE}</style><ha-card>${html}</ha-card>`;
     this.shadowRoot.querySelectorAll("[data-entity]").forEach((el) => {
       el.addEventListener("click", () => this._moreInfo(el.dataset.entity));
+    });
+    // Remember which collapsible sections are open across re-renders.
+    this.shadowRoot.querySelectorAll("details[data-key]").forEach((el) => {
+      el.addEventListener("toggle", () => {
+        this._open = this._open || new Set();
+        if (el.open) this._open.add(el.dataset.key);
+        else this._open.delete(el.dataset.key);
+      });
     });
     // A portrait that is missing hides itself instead of showing a broken image.
     this.shadowRoot.querySelectorAll("img.photo").forEach((img) => {
@@ -552,6 +682,13 @@ class EduskuntaMemberCard extends EduskuntaBase {
             .map((c) => `<span class="chip">${esc(c.name)}${c.role ? ` · ${esc(c.role)}` : ""}</span>`)
             .join("")}</div></div>`
         : "";
+    this._open = this._open || new Set();
+    const interests = this._config.show_interests !== false
+      ? interestsSection(l, this._hass, this._state(ents.declared_interests), this._open.has("interests"))
+      : "";
+    const funding = this._config.show_funding !== false
+      ? fundingSection(l, this._hass, this._state(ents.campaign_funding), this._open.has("funding"))
+      : "";
     const mail = this._config.show_email !== false ? mailto(l, ga, a) : null;
     const actions = mail
       ? `<div class="actions"><a class="mail" href="${esc(mail)}">✉ ${esc(t(l, "email"))}</a></div>`
@@ -580,6 +717,8 @@ class EduskuntaMemberCard extends EduskuntaBase {
       <div class="stats">${stats}</div>
       ${this._config.show_distribution !== false ? `<div class="section" data-entity="${esc(ents.attendance_term)}"><div class="label">${esc(t(l, "term_votes"))}</div>${distributionBar(l, term?.attributes, this._hass)}</div>` : ""}
       ${committees}
+      ${interests}
+      ${funding}
       ${actions}
       ${history}
     `);
@@ -671,6 +810,8 @@ class EduskuntaEditor extends HTMLElement {
     { name: "show_committees", selector: { boolean: {} } },
     { name: "show_photo", selector: { boolean: {} } },
     { name: "show_roll_call", selector: { boolean: {} } },
+    { name: "show_interests", selector: { boolean: {} } },
+    { name: "show_funding", selector: { boolean: {} } },
     { name: "show_email", selector: { boolean: {} } },
   ];
 
@@ -680,6 +821,8 @@ class EduskuntaEditor extends HTMLElement {
     show_distribution: "Show vote distribution",
     show_committees: "Show committees",
     show_email: "Show the Ask by email button",
+    show_interests: "Show declared interests (collapsible)",
+    show_funding: "Show campaign funding (collapsible)",
     show_photo: "Show the member's photo",
     show_roll_call: "Show the latest roll call (present or away and why)",
     show_groups: "Show group majorities",
@@ -687,7 +830,7 @@ class EduskuntaEditor extends HTMLElement {
     show_session: "Show session status (sitting or on a break)",
   };
 
-  static defaults = { show_photo: true, show_distribution: true, show_committees: true, show_roll_call: true, show_email: true };
+  static defaults = { show_photo: true, show_distribution: true, show_committees: true, show_roll_call: true, show_interests: true, show_funding: true, show_email: true };
 
   setConfig(config) {
     this._config = config;
