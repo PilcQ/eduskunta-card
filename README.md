@@ -23,7 +23,7 @@ Dashboard cards for the [Eduskunta](https://github.com/PilcQ/ha-eduskunta) integ
 
 ### Member of parliament: `custom:eduskunta-member-card`
 
-- The MP's official portrait from eduskunta.fi next to the name. Turn it off with `show_photo: false`.
+- The MP's official portrait from eduskunta.fi next to the name (the integration's `photo_url` attribute; your browser loads it straight from eduskunta.fi). If an MP has no portrait, the space is left out. Turn it off with `show_photo: false`.
 - The latest ballot as a coloured chip: green Yes, red No, yellow Blank, grey Absent.
 - The MP's name links to their profile on eduskunta.fi, and the vote's topic to the matter's page there.
 - The topic, matter and result of that vote, and a warning when the MP voted against their own group.
