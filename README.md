@@ -61,6 +61,7 @@ show_email: true
 - A Close vote badge when the margin is under the integration's threshold.
 - Each parliamentary group's majority as a coloured tile.
 - The five previous votes.
+- Collapsible **Plenary agenda** (items of today's or the next session with their stage), **Committee meetings** (every meeting of the next two weeks, with the committees of your followed MPs marked in green) and **Most active speakers** (top 10 of the last 30 days, your followed MPs in bold).
 - Every topic links straight to the matter's page on eduskunta.fi.
 
 ```yaml
@@ -68,6 +69,9 @@ type: custom:eduskunta-chamber-card
 show_session: true
 show_groups: true
 show_recent: true
+show_agenda: true
+show_meetings: true
+show_speakers: true
 ```
 
 Both cards find the integration's entities by themselves, have a visual editor, and open the entity's history when you click a value.

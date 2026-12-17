@@ -7,7 +7,7 @@
  * - custom:eduskunta-chamber-card  the latest plenary vote of the whole chamber
  */
 
-const CARD_VERSION = "0.3.0";
+const CARD_VERSION = "0.4.0";
 const DOMAIN = "eduskunta";
 
 export const BALLOT_COLORS = {
@@ -74,6 +74,14 @@ const STRINGS = {
     other: "Others",
     mediated: "Mediated support",
     donors: "Donors of €1,500 or more",
+    agenda: "Plenary agenda",
+    committees_title: "Committee meetings",
+    meetings_count: "{n} in the next 2 weeks",
+    no_meetings: "No committee meetings in the next 2 weeks",
+    followed: "Followed: {names}",
+    top_speakers: "Most active speakers",
+    speeches_30d: "{n} speeches in 30 days",
+    more_items: "+{n} more items",
     speeches: "Speeches",
     speeches_year: "{n} in 12 months",
     initiatives: "Initiatives and questions",
@@ -174,6 +182,14 @@ const STRINGS = {
     other: "Muut tahot",
     mediated: "Välitetty tuki",
     donors: "Vähintään 1 500 euron tukijat",
+    agenda: "Täysistunnon esityslista",
+    committees_title: "Valiokuntien kokoukset",
+    meetings_count: "{n} seuraavan 2 viikon aikana",
+    no_meetings: "Ei valiokuntien kokouksia seuraavan 2 viikon aikana",
+    followed: "Seuraamasi: {names}",
+    top_speakers: "Aktiivisimmat puhujat",
+    speeches_30d: "{n} puheenvuoroa 30 päivässä",
+    more_items: "+{n} muuta asiaa",
     speeches: "Puheenvuorot",
     speeches_year: "12 kk: {n}",
     initiatives: "Aloitteet ja kysymykset",
@@ -274,6 +290,14 @@ const STRINGS = {
     other: "Övriga",
     mediated: "Förmedlat stöd",
     donors: "Bidragsgivare på minst 1 500 euro",
+    agenda: "Plenums föredragningslista",
+    committees_title: "Utskottsmöten",
+    meetings_count: "{n} de närmaste 2 veckorna",
+    no_meetings: "Inga utskottsmöten de närmaste 2 veckorna",
+    followed: "Följda: {names}",
+    top_speakers: "Mest aktiva talare",
+    speeches_30d: "{n} anföranden på 30 dagar",
+    more_items: "+{n} ärenden till",
     speeches: "Anföranden",
     speeches_year: "{n} på 12 mån",
     initiatives: "Motioner och frågor",
@@ -527,6 +551,65 @@ function euros(hass, n) {
 
 function details(key, open, summary, body) {
   return `<details class="more" data-key="${esc(key)}"${open ? " open" : ""}><summary>${summary}</summary><div class="more-body">${body}</div></details>`;
+}
+
+function agendaItems(l, hass, items, total) {
+  const list = (items || [])
+    .map((i) => {
+      const title = i.title ? link(i.title, i.matter_url) : esc(i.matter || "");
+      const meta = [i.matter, i.stage].filter(Boolean).join(" · ");
+      return `<li><div>${i.number ? `${esc(i.number)}. ` : ""}${title}</div>${meta ? `<div class="sub">${esc(meta)}</div>` : ""}</li>`;
+    })
+    .join("");
+  const more = (total || 0) - (items || []).length;
+  return `${list ? `<ul class="items">${list}</ul>` : ""}${more > 0 ? `<div class="sub">${esc(t(l, "more_items", { n: formatNumber(hass, more, 0) }))}</div>` : ""}`;
+}
+
+function meetingWhen(hass, m) {
+  return [formatDay(hass, m.date), m.time ? formatTime(hass, m.time) : ""].filter(Boolean).join(" ");
+}
+
+/** Collapsible agenda of the next plenary session. */
+export function agendaSection(l, hass, state, open = false) {
+  if (!state || state.state === "unavailable" || state.state === "unknown") return "";
+  const a = state.attributes || {};
+  const when = meetingWhen(hass, a);
+  const items = a.items || [];
+  const body = `${agendaItems(l, hass, items, Number(state.state) || items.length)}${a.url ? `<div class="sub">${esc(t(l, "source"))}: ${link(a.agenda || "eduskunta.fi", a.url)}</div>` : ""}`;
+  const summary = `${esc(t(l, "agenda"))} <span class="count">${esc(when)} · ${esc(formatNumber(hass, Number(state.state) || 0, 0))}</span>`;
+  return details("agenda", open, summary, body);
+}
+
+/** Collapsible list of upcoming committee meetings, with the followed members' committees marked. */
+export function committeesSection(l, hass, state, open = false) {
+  if (!state || state.state === "unavailable" || state.state === "unknown") return "";
+  const meetings = state.attributes?.meetings || [];
+  const count = Number(state.state) || 0;
+  const followedFirst = meetings.some((m) => (m.followed_members || []).length);
+  const body = meetings.length
+    ? `<ul class="items">${meetings
+        .map((m) => {
+          const fm = m.followed_members || [];
+          const items = (m.items || []).map((i) => i.matter || i.title).filter(Boolean);
+          const extra = (m.item_count || 0) - (m.items || []).length;
+          return `<li${fm.length ? ' class="mine"' : ""}><div class="sub">${esc(meetingWhen(hass, m))}</div><div>${link(m.body, m.url)}</div>${fm.length ? `<div class="chips"><span class="chip ok">${esc(t(l, "followed", { names: fm.join(", ") }))}</span></div>` : ""}${items.length ? `<div class="sub">${esc(items.join(", "))}${extra > 0 ? ` ${esc(t(l, "more_items", { n: extra }))}` : ""}</div>` : ""}</li>`;
+        })
+        .join("")}</ul>`
+    : `<div class="sub">${esc(t(l, "no_meetings"))}</div>`;
+  const summary = `${esc(t(l, "committees_title"))} <span class="count">${esc(t(l, "meetings_count", { n: formatNumber(hass, count, 0) }))}${followedFirst ? " ★" : ""}</span>`;
+  return details("committees", open, summary, body);
+}
+
+/** Collapsible top 10 speakers of the last 30 days; followed members in bold. */
+export function speakersSection(l, hass, state, open = false) {
+  if (!state || state.state === "unavailable" || state.state === "unknown") return "";
+  const speakers = state.attributes?.speakers || [];
+  if (!speakers.length) return "";
+  const rows = speakers
+    .map((s, i) => `<div class="${s.followed ? "strong" : ""}">${i + 1}. ${link(s.name, s.member_id ? `${MEMBER_URL}${encodeURIComponent(s.member_id)}` : null)}${s.group ? ` <span class="sub">${esc(s.group)}</span>` : ""}</div><div class="r">${esc(formatNumber(hass, s.count, 0))}</div>`)
+    .join("");
+  const summary = `${esc(t(l, "top_speakers"))} <span class="count">${esc(t(l, "speeches_30d", { n: formatNumber(hass, Number(state.state) || 0, 0) }))}</span>`;
+  return details("speakers", open, summary, `<div class="table">${rows}</div>`);
 }
 
 /** Collapsible list of the member's newest plenary speeches. */
@@ -786,6 +869,7 @@ const STYLE = `
   ul.items li { padding: 4px 0; border-bottom: 1px solid var(--divider-color, #eee); }
   ul.items li:last-child { border-bottom: none; }
   .quote { color: var(--secondary-text-color); font-size: 0.9em; font-style: italic; margin-top: 2px; }
+  ul.items li.mine { border-left: 3px solid var(--success-color, #2e7d32); padding-left: 8px; }
   .table.kv { grid-template-columns: auto 1fr; gap: 2px 16px; }
   .table .r { text-align: right; white-space: nowrap; }
   .table .strong { font-weight: 500; }
@@ -1047,6 +1131,12 @@ class EduskuntaChamberCard extends EduskuntaBase {
             .map(([abbr, g]) => `<div class="group" title="${esc(g.name)}" style="background:${BALLOT_COLORS[g.majority] || "#757575"}">${esc(abbr)}</div>`)
             .join("")}</div></div>`
         : "";
+    this._open = this._open || new Set();
+    const chamberSections = [
+      this._config.show_agenda !== false ? agendaSection(l, this._hass, this._state(ents.plenary_agenda), this._open.has("agenda")) : "",
+      this._config.show_meetings !== false ? committeesSection(l, this._hass, this._state(ents.committee_meetings), this._open.has("committees")) : "",
+      this._config.show_speakers !== false ? speakersSection(l, this._hass, this._state(ents.top_speakers), this._open.has("speakers")) : "",
+    ].join("");
     const recent =
       this._config.show_recent !== false && (a.recent || []).length
         ? `<div class="section"><div class="label">${esc(t(l, "recent"))}</div><div class="recent">${a.recent
@@ -1069,6 +1159,7 @@ class EduskuntaChamberCard extends EduskuntaBase {
       <div class="bar">${bar}</div><div class="legend">${legend}</div>
       ${groups}
       ${recent}
+      ${chamberSections}
     `);
   }
 }
@@ -1146,9 +1237,19 @@ class EduskuntaChamberEditor extends EduskuntaEditor {
     { name: "show_session", selector: { boolean: {} } },
     { name: "show_groups", selector: { boolean: {} } },
     { name: "show_recent", selector: { boolean: {} } },
+    { name: "show_agenda", selector: { boolean: {} } },
+    { name: "show_meetings", selector: { boolean: {} } },
+    { name: "show_speakers", selector: { boolean: {} } },
   ];
 
-  static defaults = { show_session: true, show_groups: true, show_recent: true };
+  static labels = {
+    ...EduskuntaEditor.labels,
+    show_agenda: "Show the next plenary agenda (collapsible)",
+    show_meetings: "Show upcoming committee meetings (collapsible)",
+    show_speakers: "Show the most active speakers (collapsible)",
+  };
+
+  static defaults = { show_session: true, show_groups: true, show_recent: true, show_agenda: true, show_meetings: true, show_speakers: true };
 }
 
 if (!customElements.get("eduskunta-member-card")) {

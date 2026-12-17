@@ -412,3 +412,36 @@ test("initiatives section counts kinds and lists the newest", () => {
   assert.match(html, />LA 56\/2026 vp<\/a> Lakialoite esimerkistä/);
   assert.match(html, /7\.12\.2026 · Käsittelyssä · \+1 allekirjoittajaa/);
 });
+
+test("chamber sections: agenda, committee meetings and top speakers", () => {
+  const agenda = mod.agendaSection("fi", fiHass, {
+    state: "5",
+    attributes: { agenda: "PJ 136/2026 vp", date: "2026-12-18", time: "10:00", url: "https://www.eduskunta.fi/pj",
+      items: [{ number: "4", title: "Hallituksen esitys esimerkkilaiksi", matter: "HE 236/2026 vp", matter_url: "https://www.eduskunta.fi/he", stage: "Toinen käsittely" }] },
+  });
+  assert.match(agenda, /Täysistunnon esityslista <span class="count">18\.12\.2026 10\.00 · 5/);
+  assert.match(agenda, /4\. <a [^>]*>Hallituksen esitys esimerkkilaiksi<\/a>/);
+  assert.match(agenda, /HE 236\/2026 vp · Toinen käsittely/);
+  assert.match(agenda, /\+4 muuta asiaa/);
+
+  const meetings = mod.committeesSection("fi", fiHass, {
+    state: "2",
+    attributes: { meetings: [
+      { body: "Valtiovarainvaliokunta", date: "2027-01-12", time: "12:00", url: "https://www.eduskunta.fi/v", item_count: 3, items: [{ matter: "E 74/2026 vp" }], followed_members: ["Matti Meikäläinen"] },
+      { body: "Lakivaliokunta", date: "2027-01-12", time: "10:00", url: null, item_count: 0, items: [], followed_members: [] },
+    ] },
+  });
+  assert.match(meetings, /Valiokuntien kokoukset <span class="count">2 seuraavan 2 viikon aikana ★/);
+  assert.match(meetings, /<li class="mine">.*12\.1\.2027 12\.00/);
+  assert.match(meetings, /Seuraamasi: Matti Meikäläinen/);
+  assert.match(meetings, /E 74\/2026 vp \+2 muuta asiaa/);
+
+  const speakers = mod.speakersSection("fi", fiHass, {
+    state: "2478",
+    attributes: { speakers: [{ member_id: "1", name: "Maija Malli", group: "kok", count: 184, followed: true }, { member_id: "2", name: "Teppo Testaaja", group: "sd", count: 9, followed: false }] },
+  });
+  assert.match(speakers, /Aktiivisimmat puhujat <span class="count">2\s478 puheenvuoroa 30 päivässä/);
+  assert.match(speakers, /<div class="strong">1\. <a [^>]*>Maija Malli<\/a> <span class="sub">kok/);
+  assert.match(speakers, /<div class="">2\. /);
+  assert.equal(mod.committeesSection("fi", fiHass, { state: "0", attributes: { meetings: [] } }).includes("Ei valiokuntien kokouksia"), true);
+});
