@@ -7,7 +7,7 @@
  * - custom:eduskunta-chamber-card  the latest plenary vote of the whole chamber
  */
 
-const CARD_VERSION = "0.1.5";
+const CARD_VERSION = "0.1.6";
 const DOMAIN = "eduskunta";
 
 export const BALLOT_COLORS = {
@@ -44,6 +44,18 @@ const STRINGS = {
     email: "Ask by email",
     email_greeting: "Hello,",
     email_opening: "Dear Member of Parliament {name}, I wanted to ask you",
+    in_session: "In session",
+    session_today: "Plenary session today",
+    at_time: "at {time}",
+    next_session: "Next plenary {d}",
+    days_left: "{n} days left",
+    estimate: "estimate",
+    break_christmas: "Christmas break",
+    break_summer: "Summer break",
+    break_autumn: "Autumn break",
+    break_easter: "Easter break",
+    break_winter: "Winter break",
+    break_other: "Session break",
     no_chamber: "Eduskunta integration not found. Add it first.",
   },
   fi: {
@@ -72,6 +84,18 @@ const STRINGS = {
     email: "Kysy sähköpostilla",
     email_greeting: "Hei,",
     email_opening: "Hyvä kansanedustaja {name}, halusin kysyä sinulta",
+    in_session: "Istuntokausi",
+    session_today: "Täysistunto tänään",
+    at_time: "klo {time}",
+    next_session: "Seuraava täysistunto {d}",
+    days_left: "vielä {n} pv",
+    estimate: "arvio",
+    break_christmas: "Joulutauko",
+    break_summer: "Kesätauko",
+    break_autumn: "Syystauko",
+    break_easter: "Pääsiäistauko",
+    break_winter: "Talvitauko",
+    break_other: "Istuntotauko",
     no_chamber: "Eduskunta-integraatiota ei löytynyt. Lisää se ensin.",
   },
   sv: {
@@ -100,6 +124,18 @@ const STRINGS = {
     email: "Fråga per e-post",
     email_greeting: "Hej,",
     email_opening: "Bästa riksdagsledamot {name}, jag ville fråga dig",
+    in_session: "Session pågår",
+    session_today: "Plenum i dag",
+    at_time: "kl. {time}",
+    next_session: "Nästa plenum {d}",
+    days_left: "{n} dagar kvar",
+    estimate: "uppskattning",
+    break_christmas: "Jöluppehåll",
+    break_summer: "Sommaruppehåll",
+    break_autumn: "Höstuppehåll",
+    break_easter: "Påskuppehåll",
+    break_winter: "Vinteruppehåll",
+    break_other: "Sessionsuppehåll",
     no_chamber: "Integrationen Eduskunta hittades inte. Lägg till den först.",
   },
 };
@@ -263,18 +299,56 @@ export function formatDateTime(hass, iso) {
   const hour12 = tf === "12" ? true : tf === "24" ? false : undefined;
   const timeZone = hass?.locale?.time_zone === "server" && hass?.config?.time_zone ? hass.config.time_zone : undefined;
   const opts = { timeZone };
-  const dateParts = new Intl.DateTimeFormat(loc, { ...opts, day: "numeric", month: "numeric", year: "numeric" }).formatToParts(d);
   const time = new Intl.DateTimeFormat(loc, { ...opts, hour: "2-digit", minute: "2-digit", hour12 }).format(d);
+  return `${dateText(hass, d, timeZone)} ${time}`;
+}
+
+function dateText(hass, d, timeZone) {
+  const loc = dateLocale(hass);
+  const parts = new Intl.DateTimeFormat(loc, { timeZone, day: "numeric", month: "numeric", year: "numeric" }).formatToParts(d);
   const order = { DMY: ["day", "month", "year"], MDY: ["month", "day", "year"], YMD: ["year", "month", "day"] }[hass?.locale?.date_format];
-  let dateText;
-  if (order) {
-    const get = (type) => dateParts.find((p) => p.type === type)?.value ?? "";
-    const sep = (dateParts.find((p) => p.type === "literal")?.value ?? ".").trim() || " ";
-    dateText = order.map(get).join(sep);
-  } else {
-    dateText = dateParts.map((p) => p.value).join("");
+  if (!order) return parts.map((p) => p.value).join("");
+  const get = (type) => parts.find((p) => p.type === type)?.value ?? "";
+  const sep = (parts.find((p) => p.type === "literal")?.value ?? ".").trim() || " ";
+  return order.map(get).join(sep);
+}
+
+/** A calendar day ("2026-12-18"), formatted like other dates. */
+export function formatDay(hass, ymd) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(ymd || "");
+  if (!m) return "";
+  return dateText(hass, new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12));
+}
+
+/** A wall-clock time in Helsinki ("10:00"), formatted for the user. */
+export function formatTime(hass, hhmm) {
+  const m = /^(\d{1,2}):(\d{2})/.exec(hhmm || "");
+  if (!m) return "";
+  const tf = hass?.locale?.time_format;
+  const hour12 = tf === "12" ? true : tf === "24" ? false : undefined;
+  return new Date(2000, 0, 1, Number(m[1]), Number(m[2])).toLocaleTimeString(dateLocale(hass), { hour: "2-digit", minute: "2-digit", hour12 });
+}
+
+/** Status chips: in session, plenary today, or which break and until when. */
+export function sessionChips(l, hass, state) {
+  if (!state || state.state === "unavailable" || state.state === "unknown") return [];
+  const a = state.attributes || {};
+  const est = a.next_session_estimated ? ` (${t(l, "estimate")})` : "";
+  const time = a.next_session_time ? ` ${t(l, "at_time", { time: formatTime(hass, a.next_session_time) })}` : "";
+  const next = a.next_session
+    ? t(l, "next_session", { d: formatDay(hass, a.next_session) }) + (a.next_session_estimated ? est : time)
+    : "";
+  if (state.state === "on") {
+    const range = a.break_start
+      ? ` ${formatDay(hass, a.break_start)}–${a.break_end ? formatDay(hass, a.break_end) : ""}`
+      : "";
+    const left = a.days_left != null ? ` · ${t(l, "days_left", { n: a.days_left })}` : "";
+    const chips = [{ cls: "break", text: `${t(l, `break_${a.break_type || "other"}`)}${range}${left}` }];
+    if (next) chips.push({ cls: "", text: next });
+    return chips;
   }
-  return `${dateText} ${time}`;
+  if (a.sitting_today) return [{ cls: "ok", text: t(l, "session_today") + time }];
+  return [{ cls: "ok", text: t(l, "in_session") }, ...(next ? [{ cls: "", text: next }] : [])];
 }
 
 const STYLE = `
@@ -292,6 +366,9 @@ const STYLE = `
           background: var(--secondary-background-color); white-space: nowrap; }
   .chip.warn { background: rgba(198,40,40,.15); color: #c62828; font-weight: 500; }
   .chip.ok { background: rgba(46,125,50,.15); color: #2e7d32; }
+  .chip.break { background: rgba(245,124,0,.16); color: #e65100; font-weight: 500; }
+  .session .chip.ok::before, .session .chip.break::before { content: "●"; margin-right: 5px; }
+  .session { margin-top: 8px; cursor: pointer; }
   .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0; }
   .stat { cursor: pointer; }
   .stat .v { font-size: 1.25em; font-weight: 600; }
@@ -496,6 +573,13 @@ class EduskuntaChamberCard extends EduskuntaBase {
     if (a.matter) chips.push(`<span class="chip">${link(a.matter, matterUrl(a))}</span>`);
     if (a.stage) chips.push(`<span class="chip">${esc(a.stage)}</span>`);
 
+    const status = this._config.show_session !== false ? sessionChips(l, this._hass, this._state(ents.session_break)) : [];
+    const session = status.length
+      ? `<div class="chips session" data-entity="${esc(ents.session_break)}">${status
+          .map((c) => `<span class="chip ${c.cls}">${esc(c.text)}</span>`)
+          .join("")}</div>`
+      : "";
+
     const groups =
       this._config.show_groups !== false && a.groups
         ? `<div class="section"><div class="label">${esc(t(l, "groups"))}</div><div class="groups">${Object.entries(a.groups)
@@ -515,6 +599,7 @@ class EduskuntaChamberCard extends EduskuntaBase {
         <div class="sub">${esc(t(l, "latest"))}${a.start ? ` · ${esc(formatDateTime(this._hass, a.start))}` : ""}</div></div>
         <span class="result" data-entity="${esc(ents.latest_vote)}">${esc(vote?.state ?? "–")}</span>
       </div>
+      ${session}
       <div class="vote" data-entity="${esc(ents.latest_vote)}">
         <div class="item">${link(a.item || "", matterUrl(a))}</div>
         <div class="what">${esc(a.title || "")}</div>
@@ -544,6 +629,7 @@ class EduskuntaEditor extends HTMLElement {
     show_email: "Show the Ask by email button",
     show_groups: "Show group majorities",
     show_recent: "Show earlier votes",
+    show_session: "Show session status (sitting or on a break)",
   };
 
   static defaults = { show_distribution: true, show_committees: true, show_email: true };
@@ -580,11 +666,12 @@ class EduskuntaEditor extends HTMLElement {
 class EduskuntaChamberEditor extends EduskuntaEditor {
   static schema = [
     { name: "title", selector: { text: {} } },
+    { name: "show_session", selector: { boolean: {} } },
     { name: "show_groups", selector: { boolean: {} } },
     { name: "show_recent", selector: { boolean: {} } },
   ];
 
-  static defaults = { show_groups: true, show_recent: true };
+  static defaults = { show_session: true, show_groups: true, show_recent: true };
 }
 
 if (!customElements.get("eduskunta-member-card")) {

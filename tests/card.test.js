@@ -221,3 +221,39 @@ test("numbers follow number format", () => {
   assert.equal(mod.pct(loc({ language: "fi", number_format: "comma_decimal" }), 93.94), "93.9 %");
   assert.equal(mod.pct(loc({ language: "fi" }), null), "–");
 });
+
+const breakState = (attrs, state = "on") => ({ state, attributes: attrs });
+const fiHass = loc({ language: "fi", date_format: "language", time_format: "language" });
+
+test("break chip names the break, its dates and days left", () => {
+  const chips = mod.sessionChips("fi", fiHass, breakState({
+    break_type: "christmas", break_start: "2026-12-18", break_end: "2027-02-01", days_left: 46,
+    next_session: "2027-02-02", next_session_estimated: true,
+  }));
+  assert.equal(chips[0].text, "Joulutauko 18.12.2026–1.2.2027 · vielä 46 pv");
+  assert.equal(chips[0].cls, "break");
+  assert.equal(chips[1].text, "Seuraava täysistunto 2.2.2027 (arvio)");
+});
+
+test("session chips while sitting", () => {
+  const today = mod.sessionChips("fi", fiHass, breakState({ sitting_today: true, next_session_time: "10:00" }, "off"));
+  assert.equal(today[0].text, "Täysistunto tänään klo 10.00");
+  const later = mod.sessionChips("en", loc({ language: "en" }), breakState({ next_session: "2026-12-18", next_session_time: "10:00" }, "off"));
+  assert.equal(later[0].text, "In session");
+  assert.equal(later[1].text, "Next plenary 18.12.2026 at 10.00");
+  assert.deepEqual(mod.sessionChips("fi", fiHass, { state: "unavailable", attributes: {} }), []);
+});
+
+test("chamber card shows the session status", () => {
+  const hass = hassFixture();
+  hass.entities["binary_sensor.eduskunta_break"] = reg("binary_sensor.eduskunta_break", "session_break", "ch");
+  hass.states["binary_sensor.eduskunta_break"] = breakState({ break_type: "summer", break_start: "2026-07-22", break_end: "2026-08-31", days_left: 30 });
+  hass.config = { country: "FI" };
+  const card = document.createElement("eduskunta-chamber-card");
+  card.setConfig({});
+  card.hass = hass;
+  const html = card.shadowRoot.innerHTML;
+  assert.match(html, /Kesätauko 22\.7\.2026–31\.8\.2026 · vielä 30 pv/);
+  card.setConfig({ show_session: false });
+  assert.doesNotMatch(card.shadowRoot.innerHTML, /Kesätauko/);
+});

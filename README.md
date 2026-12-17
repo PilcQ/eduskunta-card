@@ -42,6 +42,7 @@ show_email: true
 
 ### Whole chamber: `custom:eduskunta-chamber-card`
 
+- Session status under the title: **In session** or **Plenary session today at 10.00** in green, or the break in orange with its dates and days left, for example *Joulutauko 18.12.2026–1.2.2027 · vielä 46 pv*, and the next plenary session (marked as an estimate until its agenda is published).
 - The latest result in large type, for example `123–64`, with a Yes / No / Blank / Absent bar.
 - A Close vote badge when the margin is under the integration's threshold.
 - Each parliamentary group's majority as a coloured tile.
@@ -50,6 +51,7 @@ show_email: true
 
 ```yaml
 type: custom:eduskunta-chamber-card
+show_session: true
 show_groups: true
 show_recent: true
 ```
