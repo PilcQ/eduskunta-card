@@ -7,7 +7,7 @@
  * - custom:eduskunta-chamber-card  the latest plenary vote of the whole chamber
  */
 
-const CARD_VERSION = "0.1.7";
+const CARD_VERSION = "0.1.8";
 const DOMAIN = "eduskunta";
 
 export const BALLOT_COLORS = {
@@ -386,6 +386,9 @@ const STYLE = `
   .header { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
   .title { font-size: 1.2em; font-weight: 500; }
   .sub { font-size: 0.82em; color: var(--secondary-text-color); }
+  .who { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .photo { width: 56px; height: 56px; flex: none; border-radius: 50%; object-fit: cover;
+           object-position: 50% 15%; background: var(--secondary-background-color); }
   .ballot { font-size: 1em; font-weight: 600; padding: 6px 12px; border-radius: 14px; color: #fff;
             white-space: nowrap; cursor: pointer; }
   .vote { margin: 12px 0; cursor: pointer; }
@@ -460,11 +463,21 @@ class EduskuntaBase extends HTMLElement {
     this.shadowRoot.querySelectorAll("[data-entity]").forEach((el) => {
       el.addEventListener("click", () => this._moreInfo(el.dataset.entity));
     });
+    // A portrait that is missing hides itself instead of showing a broken image.
+    this.shadowRoot.querySelectorAll("img.photo").forEach((img) => {
+      img.addEventListener("error", () => img.remove());
+    });
     // A link opens the page on eduskunta.fi, not the entity dialog underneath it.
     this.shadowRoot.querySelectorAll("a.link, a.mail").forEach((el) => {
       el.addEventListener("click", (ev) => ev.stopPropagation());
     });
   }
+}
+
+/** Official portrait of the member on eduskunta.fi. */
+export function photoUrl(attrs) {
+  const url = attrs?.photo_url || (attrs?.member_id ? `https://www.eduskunta.fi/api/memberImages/${encodeURIComponent(attrs.member_id)}/jpg` : "");
+  return /^(https:\/\/|data:image\/)/.test(url) ? url : "";
 }
 
 export function distributionBar(l, attrs, hass) {
@@ -511,6 +524,7 @@ class EduskuntaMemberCard extends EduskuntaBase {
     const a = ballot?.attributes || {};
     const group = this._state(ents.parliamentary_group);
     const ga = group?.attributes || {};
+    const photo = this._config.show_photo !== false ? photoUrl(ga) : "";
     const att = this._state(ents.attendance_12m);
     const term = this._state(ents.attendance_term);
     const dev = this._state(ents.party_line_deviation);
@@ -554,7 +568,7 @@ class EduskuntaMemberCard extends EduskuntaBase {
 
     this._paint(`
       <div class="header">
-        <div><div class="title">${link(name, memberUrl(ga))}</div><div class="sub">${esc(sub)}</div></div>
+        <div class="who">${photo ? `<img class="photo" src="${esc(photo)}" alt="${esc(name)}" loading="lazy">` : ""}<div><div class="title">${link(name, memberUrl(ga))}</div><div class="sub">${esc(sub)}</div></div></div>
         <span class="ballot" style="background:${color}" data-entity="${esc(ents.latest_ballot)}">${esc(b && STRINGS.en[b] ? t(l, b) : "–")}</span>
       </div>
       ${rollCall}
@@ -655,6 +669,7 @@ class EduskuntaEditor extends HTMLElement {
     { name: "title", selector: { text: {} } },
     { name: "show_distribution", selector: { boolean: {} } },
     { name: "show_committees", selector: { boolean: {} } },
+    { name: "show_photo", selector: { boolean: {} } },
     { name: "show_roll_call", selector: { boolean: {} } },
     { name: "show_email", selector: { boolean: {} } },
   ];
@@ -665,13 +680,14 @@ class EduskuntaEditor extends HTMLElement {
     show_distribution: "Show vote distribution",
     show_committees: "Show committees",
     show_email: "Show the Ask by email button",
+    show_photo: "Show the member's photo",
     show_roll_call: "Show the latest roll call (present or away and why)",
     show_groups: "Show group majorities",
     show_recent: "Show earlier votes",
     show_session: "Show session status (sitting or on a break)",
   };
 
-  static defaults = { show_distribution: true, show_committees: true, show_roll_call: true, show_email: true };
+  static defaults = { show_photo: true, show_distribution: true, show_committees: true, show_roll_call: true, show_email: true };
 
   setConfig(config) {
     this._config = config;

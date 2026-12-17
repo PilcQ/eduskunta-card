@@ -279,3 +279,16 @@ test("member card shows the roll call", () => {
   card.hass = hass;
   assert.match(card.shadowRoot.innerHTML, /Poissa 16\.12\.2026 · henkilökohtainen syy/);
 });
+
+test("member card shows the photo unless turned off", () => {
+  assert.equal(mod.photoUrl({ member_id: "1432" }), "https://www.eduskunta.fi/api/memberImages/1432/jpg");
+  assert.equal(mod.photoUrl({ photo_url: "javascript:alert(1)" }), "");
+  const hass = hassFixture();
+  hass.states["sensor.kilpi_group"].attributes.photo_url = "https://www.eduskunta.fi/api/memberImages/1432/jpg";
+  const card = document.createElement("eduskunta-member-card");
+  card.setConfig({});
+  card.hass = hass;
+  assert.match(card.shadowRoot.innerHTML, /<img class="photo" src="https:\/\/www\.eduskunta\.fi\/api\/memberImages\/1432\/jpg"/);
+  card.setConfig({ show_photo: false });
+  assert.doesNotMatch(card.shadowRoot.innerHTML, /class="photo"/);
+});
