@@ -380,3 +380,35 @@ test("background section shows profile facts and links", () => {
   assert.match(bare, /Born<\/div><div>1980/);
   assert.doesNotMatch(bare, /years/);
 });
+
+test("speeches section lists the newest speeches with local times", () => {
+  const html = mod.speechesSection("fi", fiHass, {
+    state: "153",
+    attributes: {
+      last_12_months: 40,
+      speeches: [{ start: "2026-12-17T10:07:11+00:00", type: "Vastauspuheenvuoro", title: "Pääluokka 30", matter: "HE 175/2026 vp", matter_url: "https://www.eduskunta.fi/x", excerpt: "Arvoisa puhemies! <b>Testi</b>" }],
+    },
+  });
+  assert.match(html, /data-key="speeches"/);
+  assert.match(html, /Puheenvuorot <span class="count">153 · 12 kk: 40/);
+  assert.match(html, /17\.12\.2026 12\.07 · Vastauspuheenvuoro/);
+  assert.match(html, />Pääluokka 30<\/a>/);
+  assert.match(html, /class="quote">Arvoisa puhemies! &lt;b&gt;Testi/);
+  const none = mod.speechesSection("en", fiHass, { state: "0", attributes: { speeches: [] } });
+  assert.match(none, /None this term/);
+});
+
+test("initiatives section counts kinds and lists the newest", () => {
+  const html = mod.initiativesSection("fi", fiHass, {
+    state: "32",
+    attributes: {
+      written_questions: 19, law_initiatives: 6, action_initiatives: 6, budget_initiatives: 1, debate_initiatives: 0, other: 0, answered_questions: 19,
+      latest: [{ id: "LA 56/2026 vp", title: "Lakialoite esimerkistä", date: "2026-12-07", status: "Käsittelyssä", decision: null, cosigners: 1, url: "https://www.eduskunta.fi/la" }],
+    },
+  });
+  assert.match(html, /Aloitteet ja kysymykset <span class="count">32/);
+  assert.match(html, /Kirjalliset kysymykset <span class="sub">19 vastattu<\/span><\/div><div class="r">19/);
+  assert.doesNotMatch(html, /Keskustelualoitteet/);
+  assert.match(html, />LA 56\/2026 vp<\/a> Lakialoite esimerkistä/);
+  assert.match(html, /7\.12\.2026 · Käsittelyssä · \+1 allekirjoittajaa/);
+});

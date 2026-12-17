@@ -7,7 +7,7 @@
  * - custom:eduskunta-chamber-card  the latest plenary vote of the whole chamber
  */
 
-const CARD_VERSION = "0.2.2";
+const CARD_VERSION = "0.3.0";
 const DOMAIN = "eduskunta";
 
 export const BALLOT_COLORS = {
@@ -74,6 +74,19 @@ const STRINGS = {
     other: "Others",
     mediated: "Mediated support",
     donors: "Donors of €1,500 or more",
+    speeches: "Speeches",
+    speeches_year: "{n} in 12 months",
+    initiatives: "Initiatives and questions",
+    written_questions: "Written questions",
+    law_initiatives: "Legislative initiatives",
+    action_initiatives: "Action initiatives",
+    budget_initiatives: "Budget initiatives",
+    debate_initiatives: "Debate initiatives",
+    other_initiatives: "Other",
+    answered: "{n} answered",
+    cosigners: "+{n} co-signers",
+    latest_items: "Latest",
+    nothing_yet: "None this term",
     lobbying: "Lobbying contacts",
     lobbying_orgs: "{n} organisations",
     lobbying_top: "Most active",
@@ -161,6 +174,19 @@ const STRINGS = {
     other: "Muut tahot",
     mediated: "Välitetty tuki",
     donors: "Vähintään 1 500 euron tukijat",
+    speeches: "Puheenvuorot",
+    speeches_year: "12 kk: {n}",
+    initiatives: "Aloitteet ja kysymykset",
+    written_questions: "Kirjalliset kysymykset",
+    law_initiatives: "Lakialoitteet",
+    action_initiatives: "Toimenpidealoitteet",
+    budget_initiatives: "Talousarvioaloitteet",
+    debate_initiatives: "Keskustelualoitteet",
+    other_initiatives: "Muut",
+    answered: "{n} vastattu",
+    cosigners: "+{n} allekirjoittajaa",
+    latest_items: "Uusimmat",
+    nothing_yet: "Ei yhtään tällä vaalikaudella",
     lobbying: "Lobbausyhteydenotot",
     lobbying_orgs: "{n} tahoa",
     lobbying_top: "Aktiivisimmat",
@@ -248,6 +274,19 @@ const STRINGS = {
     other: "Övriga",
     mediated: "Förmedlat stöd",
     donors: "Bidragsgivare på minst 1 500 euro",
+    speeches: "Anföranden",
+    speeches_year: "{n} på 12 mån",
+    initiatives: "Motioner och frågor",
+    written_questions: "Skriftliga spörsmål",
+    law_initiatives: "Lagmotioner",
+    action_initiatives: "Åtgärdsmotioner",
+    budget_initiatives: "Budgetmotioner",
+    debate_initiatives: "Debattmotioner",
+    other_initiatives: "Övriga",
+    answered: "{n} besvarade",
+    cosigners: "+{n} undertecknare",
+    latest_items: "Senaste",
+    nothing_yet: "Inga under valperioden",
     lobbying: "Lobbningskontakter",
     lobbying_orgs: "{n} aktörer",
     lobbying_top: "Mest aktiva",
@@ -490,6 +529,56 @@ function details(key, open, summary, body) {
   return `<details class="more" data-key="${esc(key)}"${open ? " open" : ""}><summary>${summary}</summary><div class="more-body">${body}</div></details>`;
 }
 
+/** Collapsible list of the member's newest plenary speeches. */
+export function speechesSection(l, hass, state, open = false) {
+  if (!state || state.state === "unavailable" || state.state === "unknown") return "";
+  const a = state.attributes || {};
+  const items = a.speeches || [];
+  const body = items.length
+    ? `<ul class="items">${items
+        .map((s) => {
+          const title = s.title ? link(s.title, s.matter_url) : esc(s.matter || "");
+          const meta = [formatDateTime(hass, s.start), s.type].filter(Boolean).join(" · ");
+          return `<li><div class="sub">${esc(meta)}</div><div>${title}</div>${s.excerpt ? `<div class="quote">${esc(s.excerpt)}</div>` : ""}</li>`;
+        })
+        .join("")}</ul>`
+    : `<div class="sub">${esc(t(l, "nothing_yet"))}</div>`;
+  const year = a.last_12_months != null ? ` · ${esc(t(l, "speeches_year", { n: formatNumber(hass, a.last_12_months, 0) }))}` : "";
+  const summary = `${esc(t(l, "speeches"))} <span class="count">${esc(formatNumber(hass, Number(state.state) || 0, 0))}${year}</span>`;
+  return details("speeches", open, summary, body);
+}
+
+const INITIATIVE_KINDS = ["written_questions", "law_initiatives", "action_initiatives", "budget_initiatives", "debate_initiatives", "other"];
+
+/** Collapsible initiatives and written questions where the member signed first. */
+export function initiativesSection(l, hass, state, open = false) {
+  if (!state || state.state === "unavailable" || state.state === "unknown") return "";
+  const a = state.attributes || {};
+  const total = Number(state.state) || 0;
+  const rows = INITIATIVE_KINDS.filter((k) => a[k])
+    .map((k) => {
+      const label = t(l, k === "other" ? "other_initiatives" : k);
+      const extra = k === "written_questions" && a.answered_questions ? ` <span class="sub">${esc(t(l, "answered", { n: formatNumber(hass, a.answered_questions, 0) }))}</span>` : "";
+      return `<div>${esc(label)}${extra}</div><div class="r">${esc(formatNumber(hass, a[k], 0))}</div>`;
+    })
+    .join("");
+  const parts = [];
+  if (rows) parts.push(`<div class="table">${rows}</div>`);
+  const latest = a.latest || [];
+  if (latest.length) {
+    parts.push(`<div class="sub-label">${esc(t(l, "latest_items"))}</div><ul class="items">${latest
+      .slice(0, 6)
+      .map((i) => {
+        const meta = [formatDay(hass, i.date), i.decision || i.status, i.cosigners ? t(l, "cosigners", { n: i.cosigners }) : ""].filter(Boolean).join(" · ");
+        return `<li><div>${link(i.id, i.url)} ${esc(i.title || "")}</div><div class="sub">${esc(meta)}</div></li>`;
+      })
+      .join("")}</ul>`);
+  }
+  if (!parts.length) parts.push(`<div class="sub">${esc(t(l, "nothing_yet"))}</div>`);
+  const summary = `${esc(t(l, "initiatives"))} <span class="count">${esc(formatNumber(hass, total, 0))}</span>`;
+  return details("initiatives", open, summary, parts.join(""));
+}
+
 const PLATFORMS = { x: "X", instagram: "Instagram", facebook: "Facebook", threads: "Threads", bluesky: "Bluesky", tiktok: "TikTok", youtube: "YouTube", linkedin: "LinkedIn", mastodon: "Mastodon" };
 
 /** Collapsible background: born, home, profession, education, career and links. */
@@ -693,6 +782,10 @@ const STYLE = `
   .more-body ul { margin: 2px 0 8px; padding-left: 18px; }
   .sub-label { font-weight: 500; margin-top: 6px; }
   .table { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; margin: 4px 0 8px; }
+  ul.items { list-style: none; padding: 0; margin: 4px 0 8px; }
+  ul.items li { padding: 4px 0; border-bottom: 1px solid var(--divider-color, #eee); }
+  ul.items li:last-child { border-bottom: none; }
+  .quote { color: var(--secondary-text-color); font-size: 0.9em; font-style: italic; margin-top: 2px; }
   .table.kv { grid-template-columns: auto 1fr; gap: 2px 16px; }
   .table .r { text-align: right; white-space: nowrap; }
   .table .strong { font-weight: 500; }
@@ -848,6 +941,12 @@ class EduskuntaMemberCard extends EduskuntaBase {
     const backgroundHtml = this._config.show_background !== false
       ? backgroundSection(l, this._hass, this._state(ents.background), this._open.has("background"))
       : "";
+    const speeches = this._config.show_speeches !== false
+      ? speechesSection(l, this._hass, this._state(ents.speeches), this._open.has("speeches"))
+      : "";
+    const initiatives = this._config.show_initiatives !== false
+      ? initiativesSection(l, this._hass, this._state(ents.initiatives), this._open.has("initiatives"))
+      : "";
     const interests = this._config.show_interests !== false
       ? interestsSection(l, this._hass, this._state(ents.declared_interests), this._open.has("interests"))
       : "";
@@ -885,6 +984,8 @@ class EduskuntaMemberCard extends EduskuntaBase {
       <div class="stats">${stats}</div>
       ${this._config.show_distribution !== false ? `<div class="section" data-entity="${esc(ents.attendance_term)}"><div class="label">${esc(t(l, "term_votes"))}</div>${distributionBar(l, term?.attributes, this._hass)}</div>` : ""}
       ${committees}
+      ${speeches}
+      ${initiatives}
       ${backgroundHtml}
       ${interests}
       ${funding}
@@ -980,6 +1081,8 @@ class EduskuntaEditor extends HTMLElement {
     { name: "show_committees", selector: { boolean: {} } },
     { name: "show_photo", selector: { boolean: {} } },
     { name: "show_roll_call", selector: { boolean: {} } },
+    { name: "show_speeches", selector: { boolean: {} } },
+    { name: "show_initiatives", selector: { boolean: {} } },
     { name: "show_background", selector: { boolean: {} } },
     { name: "show_interests", selector: { boolean: {} } },
     { name: "show_funding", selector: { boolean: {} } },
@@ -993,6 +1096,8 @@ class EduskuntaEditor extends HTMLElement {
     show_distribution: "Show vote distribution",
     show_committees: "Show committees",
     show_email: "Show the Ask by email button",
+    show_speeches: "Show the newest speeches (collapsible)",
+    show_initiatives: "Show initiatives and written questions (collapsible)",
     show_background: "Show background: education, career and links (collapsible)",
     show_interests: "Show declared interests (collapsible)",
     show_funding: "Show campaign funding (collapsible)",
@@ -1004,7 +1109,7 @@ class EduskuntaEditor extends HTMLElement {
     show_session: "Show session status (sitting or on a break)",
   };
 
-  static defaults = { show_photo: true, show_distribution: true, show_committees: true, show_roll_call: true, show_background: true, show_interests: true, show_funding: true, show_lobbying: true, show_email: true };
+  static defaults = { show_photo: true, show_distribution: true, show_committees: true, show_roll_call: true, show_speeches: true, show_initiatives: true, show_background: true, show_interests: true, show_funding: true, show_lobbying: true, show_email: true };
 
   setConfig(config) {
     this._config = config;
