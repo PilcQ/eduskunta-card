@@ -4,10 +4,10 @@
  * https://github.com/PilcQ/ha-eduskunta
  *
  * - custom:eduskunta-member-card   one member of parliament
- * - custom:eduskunta-chamber-card  the latest plenary vote of the whole chamber
+ * - custom:eduskunta-chamber-card  the latest plenary vote of the whole chamber, live broadcasts
  */
 
-const CARD_VERSION = "0.4.0";
+const CARD_VERSION = "0.5.0";
 const DOMAIN = "eduskunta";
 
 export const BALLOT_COLORS = {
@@ -124,6 +124,17 @@ const STRINGS = {
     break_easter: "Easter break",
     break_winter: "Winter break",
     break_other: "Session break",
+    live: "LIVE",
+    watch: "Watch",
+    live_since: "since {time}",
+    next_broadcast: "Next live broadcast {when}",
+    more_live: "+{n} more live",
+    ch_plenary: "Plenary session",
+    ch_committee: "Public committee hearing",
+    ch_seminar: "Seminar",
+    ch_press: "Press conference",
+    ch_video: "Video",
+    ch_group: "Parliamentary group",
     no_chamber: "Eduskunta integration not found. Add it first.",
   },
   fi: {
@@ -232,6 +243,17 @@ const STRINGS = {
     break_easter: "Pääsiäistauko",
     break_winter: "Talvitauko",
     break_other: "Istuntotauko",
+    live: "SUORA",
+    watch: "Katso",
+    live_since: "alkoi {time}",
+    next_broadcast: "Seuraava suora lähetys {when}",
+    more_live: "+{n} muuta suoraa",
+    ch_plenary: "Täysistunto",
+    ch_committee: "Valiokunnan julkinen kuuleminen",
+    ch_seminar: "Seminaari",
+    ch_press: "Tiedotustilaisuus",
+    ch_video: "Video",
+    ch_group: "Eduskuntaryhmä",
     no_chamber: "Eduskunta-integraatiota ei löytynyt. Lisää se ensin.",
   },
   sv: {
@@ -340,6 +362,17 @@ const STRINGS = {
     break_easter: "Påskuppehåll",
     break_winter: "Vinteruppehåll",
     break_other: "Sessionsuppehåll",
+    live: "DIREKT",
+    watch: "Titta",
+    live_since: "sedan {time}",
+    next_broadcast: "Nästa direktsändning {when}",
+    more_live: "+{n} till direkt",
+    ch_plenary: "Plenum",
+    ch_committee: "Offentlig utfrågning i utskott",
+    ch_seminar: "Seminarium",
+    ch_press: "Presskonferens",
+    ch_video: "Video",
+    ch_group: "Riksdagsgrupp",
     no_chamber: "Integrationen Eduskunta hittades inte. Lägg till den först.",
   },
 };
@@ -804,6 +837,52 @@ export function lobbyingSection(l, hass, state, open = false) {
   return details("lobbying", open, summary, parts.join(""));
 }
 
+/** Clock time of an ISO timestamp, in the user's time format and zone. */
+function isoTime(hass, iso) {
+  const d = new Date(iso || "");
+  if (Number.isNaN(d.getTime())) return "";
+  const tf = hass?.locale?.time_format;
+  const hour12 = tf === "12" ? true : tf === "24" ? false : undefined;
+  const timeZone = hass?.locale?.time_zone === "server" && hass?.config?.time_zone ? hass.config.time_zone : undefined;
+  return new Intl.DateTimeFormat(dateLocale(hass), { timeZone, hour: "2-digit", minute: "2-digit", hour12 }).format(d);
+}
+
+function watchLink(l, url, cls = "watch") {
+  if (!url || !/^https:\/\//.test(url)) return "";
+  return `<a class="link ${cls}" href="${esc(url)}" target="_blank" rel="noopener noreferrer">▶ ${esc(t(l, "watch"))}</a>`;
+}
+
+/**
+ * Live broadcast banner (verkkolahetys.eduskunta.fi): a pulsing LIVE badge, what is on and a
+ * Watch button; when nothing is live, one quiet line with the next scheduled broadcast.
+ */
+export function liveBanner(l, hass, state, entityId = "") {
+  if (!state || state.state === "unavailable" || state.state === "unknown") return "";
+  const a = state.attributes || {};
+  if (state.state === "on" && a.url) {
+    const channel = t(l, `ch_${a.channel}`);
+    // "Täysistunto 17.12.2026 klo 10" already says what it is; other titles get the channel.
+    const named = (a.title || "").toLowerCase().startsWith(channel.toLowerCase());
+    const meta = [named ? "" : channel, a.start ? t(l, "live_since", { time: isoTime(hass, a.start) }) : ""];
+    const more = (a.live || []).length - 1;
+    if (more > 0) meta.push(t(l, "more_live", { n: more }));
+    return `<div class="live" data-entity="${esc(entityId)}"><span class="live-badge"><span class="pulse"></span>${esc(t(l, "live"))}</span><div class="live-text"><div class="live-title">${esc(a.title || "")}</div><div class="sub">${esc(meta.filter(Boolean).join(" · "))}</div></div>${watchLink(l, a.url)}</div>`;
+  }
+  const next = a.next;
+  if (!next?.start) return "";
+  const when = formatDateTime(hass, next.start);
+  return `<div class="sub next-cast" data-entity="${esc(entityId)}">${link(t(l, "next_broadcast", { when }), next.url)}</div>`;
+}
+
+/** Small LIVE chip for the member card while a plenary session is on air. */
+export function liveChip(l, state) {
+  const a = state?.attributes || {};
+  if (state?.state !== "on") return "";
+  const plenary = a.channel === "plenary" ? a : (a.live || []).find((e) => e.channel === "plenary");
+  if (!plenary?.url) return "";
+  return `<a class="link chip live-chip" href="${esc(plenary.url)}" target="_blank" rel="noopener noreferrer"><span class="pulse"></span>${esc(t(l, "live"))} · ${esc(t(l, "ch_plenary"))} ▶</a>`;
+}
+
 /** Status chips: in session, plenary today, or which break and until when. */
 export function sessionChips(l, hass, state) {
   if (!state || state.state === "unavailable" || state.state === "unknown") return [];
@@ -847,6 +926,24 @@ const STYLE = `
   .chip.break { background: rgba(245,124,0,.16); color: #e65100; font-weight: 500; }
   .session .chip.ok::before, .session .chip.break::before { content: "●"; margin-right: 5px; }
   .session { margin-top: 8px; cursor: pointer; }
+  .live { display: flex; align-items: center; gap: 10px; margin-top: 10px; padding: 8px 10px;
+          border-radius: 10px; background: rgba(198,40,40,.08); border-left: 3px solid #d32f2f; cursor: pointer; }
+  .live-badge { display: inline-flex; align-items: center; gap: 6px; flex: none; padding: 3px 8px;
+                border-radius: 6px; background: #d32f2f; color: #fff; font-size: 0.72em;
+                font-weight: 700; letter-spacing: .08em; }
+  .pulse { width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none;
+           animation: edk-pulse 1.6s ease-in-out infinite; }
+  @keyframes edk-pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .35; transform: scale(.7); } }
+  @media (prefers-reduced-motion: reduce) { .pulse { animation: none; } }
+  .live-text { flex: 1; min-width: 0; }
+  .live-title { font-size: 0.9em; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  a.watch { flex: none; padding: 6px 12px; border-radius: 16px; background: #d32f2f; color: #fff !important;
+            font-size: 0.82em; font-weight: 600; text-decoration: none !important; white-space: nowrap; }
+  a.watch:hover { background: #b71c1c; }
+  .next-cast { margin-top: 6px; }
+  .next-cast::before { content: "▷ "; }
+  a.live-chip { display: inline-flex; align-items: center; gap: 5px; background: rgba(211,47,47,.14);
+                color: #c62828 !important; font-weight: 600; text-decoration: none !important; }
   .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0; }
   .stat { cursor: pointer; }
   .stat .v { font-size: 1.25em; font-weight: 600; }
@@ -1045,8 +1142,10 @@ class EduskuntaMemberCard extends EduskuntaBase {
       ? `<div class="actions"><a class="mail" href="${esc(mail)}">✉ ${esc(t(l, "email"))}</a></div>`
       : "";
     const rc = this._config.show_roll_call !== false ? rollCallChips(l, this._hass, this._state(ents.roll_call)) : [];
-    const rollCall = rc.length
-      ? `<div class="chips session" data-entity="${esc(ents.roll_call)}">${rc
+    const chamberId = this._config.show_live !== false ? findDevices(this._hass).chamber : undefined;
+    const onAir = chamberId ? liveChip(l, this._state(discover(this._hass, chamberId).live_broadcast)) : "";
+    const rollCall = rc.length || onAir
+      ? `<div class="chips session" data-entity="${esc(ents.roll_call)}">${onAir}${rc
           .map((c) => `<span class="chip ${c.cls}">${esc(c.text)}</span>`)
           .join("")}</div>`
       : "";
@@ -1131,6 +1230,7 @@ class EduskuntaChamberCard extends EduskuntaBase {
             .map(([abbr, g]) => `<div class="group" title="${esc(g.name)}" style="background:${BALLOT_COLORS[g.majority] || "#757575"}">${esc(abbr)}</div>`)
             .join("")}</div></div>`
         : "";
+    const live = this._config.show_live !== false ? liveBanner(l, this._hass, this._state(ents.live_broadcast), ents.live_broadcast) : "";
     this._open = this._open || new Set();
     const chamberSections = [
       this._config.show_agenda !== false ? agendaSection(l, this._hass, this._state(ents.plenary_agenda), this._open.has("agenda")) : "",
@@ -1150,6 +1250,7 @@ class EduskuntaChamberCard extends EduskuntaBase {
         <div class="sub">${esc(t(l, "latest"))}${a.start ? ` · ${esc(formatDateTime(this._hass, a.start))}` : ""}</div></div>
         <span class="result" data-entity="${esc(ents.latest_vote)}">${esc(vote?.state ?? "–")}</span>
       </div>
+      ${live}
       ${session}
       <div class="vote" data-entity="${esc(ents.latest_vote)}">
         <div class="item">${link(a.item || "", matterUrl(a))}</div>
@@ -1179,6 +1280,7 @@ class EduskuntaEditor extends HTMLElement {
     { name: "show_funding", selector: { boolean: {} } },
     { name: "show_lobbying", selector: { boolean: {} } },
     { name: "show_email", selector: { boolean: {} } },
+    { name: "show_live", selector: { boolean: {} } },
   ];
 
   static labels = {
@@ -1187,6 +1289,7 @@ class EduskuntaEditor extends HTMLElement {
     show_distribution: "Show vote distribution",
     show_committees: "Show committees",
     show_email: "Show the Ask by email button",
+    show_live: "Show a LIVE chip while the plenary session is on air",
     show_speeches: "Show the newest speeches (collapsible)",
     show_initiatives: "Show initiatives and written questions (collapsible)",
     show_background: "Show background: education, career and links (collapsible)",
@@ -1200,7 +1303,7 @@ class EduskuntaEditor extends HTMLElement {
     show_session: "Show session status (sitting or on a break)",
   };
 
-  static defaults = { show_photo: true, show_distribution: true, show_committees: true, show_roll_call: true, show_speeches: true, show_initiatives: true, show_background: true, show_interests: true, show_funding: true, show_lobbying: true, show_email: true };
+  static defaults = { show_photo: true, show_distribution: true, show_committees: true, show_roll_call: true, show_speeches: true, show_initiatives: true, show_background: true, show_interests: true, show_funding: true, show_lobbying: true, show_email: true, show_live: true };
 
   setConfig(config) {
     this._config = config;
@@ -1240,6 +1343,7 @@ class EduskuntaChamberEditor extends EduskuntaEditor {
     { name: "show_agenda", selector: { boolean: {} } },
     { name: "show_meetings", selector: { boolean: {} } },
     { name: "show_speakers", selector: { boolean: {} } },
+    { name: "show_live", selector: { boolean: {} } },
   ];
 
   static labels = {
@@ -1247,9 +1351,10 @@ class EduskuntaChamberEditor extends EduskuntaEditor {
     show_agenda: "Show the next plenary agenda (collapsible)",
     show_meetings: "Show upcoming committee meetings (collapsible)",
     show_speakers: "Show the most active speakers (collapsible)",
+    show_live: "Show live broadcasts from verkkolahetys.eduskunta.fi",
   };
 
-  static defaults = { show_session: true, show_groups: true, show_recent: true, show_agenda: true, show_meetings: true, show_speakers: true };
+  static defaults = { show_session: true, show_groups: true, show_recent: true, show_agenda: true, show_meetings: true, show_speakers: true, show_live: true };
 }
 
 if (!customElements.get("eduskunta-member-card")) {
@@ -1269,7 +1374,7 @@ if (!customElements.get("eduskunta-member-card")) {
     {
       type: "eduskunta-chamber-card",
       name: "Eduskunta: plenary",
-      description: "Latest plenary vote with result, group majorities and earlier votes.",
+      description: "Latest plenary vote, live broadcast, agenda, committee meetings and active speakers.",
       preview: true,
       documentationURL: "https://github.com/PilcQ/eduskunta-card",
     },

@@ -445,3 +445,54 @@ test("chamber sections: agenda, committee meetings and top speakers", () => {
   assert.match(speakers, /<div class="">2\. /);
   assert.equal(mod.committeesSection("fi", fiHass, { state: "0", attributes: { meetings: [] } }).includes("Ei valiokuntien kokouksia"), true);
 });
+
+const LIVE_URL = "https://verkkolahetys.eduskunta.fi/fi/taysistunnot/taysistunto-135-2026";
+const liveState = (state = "on") => ({
+  state,
+  attributes: state === "on"
+    ? {
+        title: "Täysistunto 17.12.2026 klo 10", channel: "plenary", start: "2026-12-17T08:00:00+00:00", url: LIVE_URL,
+        live: [{ title: "Täysistunto", channel: "plenary", url: LIVE_URL }],
+        next: { title: "Täysistunto 18.12.2026 klo 10", start: "2026-12-18T08:00:00+00:00", url: LIVE_URL.replace("135", "136") },
+      }
+    : { live: [], next: { title: "Täysistunto 18.12.2026 klo 10", start: "2026-12-18T08:00:00+00:00", url: LIVE_URL.replace("135", "136") } },
+});
+const hkiHass = loc({ language: "fi", date_format: "language", time_format: "language", time_zone: "server" });
+hkiHass.config = { time_zone: "Europe/Helsinki" };
+
+test("live banner shows a LIVE badge, the session and a Watch button", () => {
+  const html = mod.liveBanner("fi", hkiHass, liveState(), "binary_sensor.live");
+  assert.match(html, /class="live-badge"><span class="pulse"><\/span>SUORA/);
+  assert.match(html, /Täysistunto 17\.12\.2026 klo 10/);
+  assert.match(html, /class="sub">alkoi 10\.00</);
+  assert.match(html, new RegExp(`href="${LIVE_URL}" target="_blank"[^>]*>▶ Katso`));
+  assert.doesNotMatch(html, /muuta suoraa/);
+});
+
+test("live banner shows the next broadcast when off air", () => {
+  const html = mod.liveBanner("fi", hkiHass, liveState("off"));
+  assert.match(html, /Seuraava suora lähetys 18\.12\.2026 10\.00/);
+  assert.match(html, /taysistunto-136-2026/);
+  assert.equal(mod.liveBanner("fi", hkiHass, { state: "unavailable", attributes: {} }), "");
+  assert.equal(mod.liveBanner("fi", hkiHass, { state: "off", attributes: { live: [], next: null } }), "");
+});
+
+test("member card gets a LIVE chip only while a plenary is on air", () => {
+  assert.match(mod.liveChip("sv", liveState()), /DIREKT · Plenum ▶/);
+  assert.equal(mod.liveChip("fi", liveState("off")), "");
+  const hearing = { state: "on", attributes: { channel: "committee", url: LIVE_URL, live: [{ channel: "committee", url: LIVE_URL }] } };
+  assert.equal(mod.liveChip("fi", hearing), "");
+});
+
+test("chamber card renders the live banner", () => {
+  const hass = hassFixture();
+  hass.entities["binary_sensor.ek_live"] = reg("binary_sensor.ek_live", "live_broadcast", "ch");
+  hass.states["binary_sensor.ek_live"] = liveState();
+  const card = document.createElement("eduskunta-chamber-card");
+  card.setConfig({});
+  card.hass = hass;
+  assert.ok(card.shadowRoot.innerHTML.includes('class="live"'));
+  card.setConfig({ show_live: false });
+  card.hass = hass;
+  assert.ok(!card.shadowRoot.innerHTML.includes('class="live"'));
+});

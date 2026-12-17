@@ -35,6 +35,7 @@ Dashboard cards for the [Eduskunta](https://github.com/PilcQ/ha-eduskunta) integ
 - Collapsible **Speeches** (count this term and in 12 months, the newest speeches with an excerpt) and **Initiatives and questions** (counts by kind, answered questions, newest items with status), turn them off with `show_speeches: false` and `show_initiatives: false`.
 - Collapsible **Background** (age, birthplace, home municipality, profession, education, career, and links to the MP's website, social media and Wikipedia), turn it off with `show_background: false`.
 - Collapsible **Declarations of interest** (positions, holdings, income, gifts and trips), **Campaign funding** (costs, sources and donors of €1,500 or more in the latest parliamentary election) and **Lobbying contacts** (reported contacts from the Transparency Register in the latest half-year period: count, most active organisations, topics, how they made contact and when it was reported). Turn them off with `show_interests: false`, `show_funding: false` and `show_lobbying: false`. An open section stays open while the card updates.
+- A red **SUORA · Täysistunto ▶** chip that opens the stream while the plenary session is on air (`show_live: false` hides it).
 - The latest roll call: present (green), arrived late with the time, or away with the reason (orange): parliamentary duty, personal reason or no reason given. Next to it, how many of the last 20 sessions the MP missed. Turn it off with `show_roll_call: false`.
 
 ```yaml
@@ -52,10 +53,12 @@ show_interests: true
 show_funding: true
 show_lobbying: true
 show_email: true
+show_live: true
 ```
 
 ### Whole chamber: `custom:eduskunta-chamber-card`
 
+- **Live broadcast:** while Parliament is on air at verkkolahetys.eduskunta.fi, a red banner with a pulsing **SUORA** badge, what is on (plenary session, question time, a public committee hearing…), when it started and a **Katso** button that opens the stream. Otherwise one quiet line with the next scheduled broadcast. Turn it off with `show_live: false`.
 - Session status under the title: **In session** or **Plenary session today at 10.00** in green, or the break in orange with its dates and days left, for example *Joulutauko 18.12.2026–1.2.2027 · vielä 46 pv*, and the next plenary session (marked as an estimate until its agenda is published).
 - The latest result in large type, for example `123–64`, with a Yes / No / Blank / Absent bar.
 - A Close vote badge when the margin is under the integration's threshold.
@@ -72,6 +75,7 @@ show_recent: true
 show_agenda: true
 show_meetings: true
 show_speakers: true
+show_live: true
 ```
 
 Both cards find the integration's entities by themselves, have a visual editor, and open the entity's history when you click a value.
