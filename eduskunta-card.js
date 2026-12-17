@@ -7,7 +7,7 @@
  * - custom:eduskunta-chamber-card  the latest plenary vote of the whole chamber
  */
 
-const CARD_VERSION = "0.2.1";
+const CARD_VERSION = "0.2.2";
 const DOMAIN = "eduskunta";
 
 export const BALLOT_COLORS = {
@@ -50,6 +50,15 @@ const STRINGS = {
     rc_absent_personal: "Away {d} · personal reason",
     rc_absent: "Away {d} · no reason given",
     rc_count: "Away {n}/{total} sessions",
+    background: "Background",
+    age: "{n} years",
+    born: "Born",
+    home: "Home municipality",
+    profession: "Profession",
+    education: "Education",
+    career: "Career",
+    links: "Links",
+    website: "Website",
     interests: "Declared interests",
     gifts: "Gifts and trips",
     income: "Income outside the mandate",
@@ -128,6 +137,15 @@ const STRINGS = {
     rc_absent_personal: "Poissa {d} · henkilökohtainen syy",
     rc_absent: "Poissa {d} · syytä ei merkitty",
     rc_count: "Poissa {n}/{total} istunnosta",
+    background: "Tausta",
+    age: "{n} v",
+    born: "Syntynyt",
+    home: "Kotikunta",
+    profession: "Ammatti",
+    education: "Koulutus",
+    career: "Työura",
+    links: "Linkit",
+    website: "Kotisivu",
     interests: "Sidonnaisuudet",
     gifts: "Lahjat ja matkat",
     income: "Edustajantoimen ulkopuoliset tulot",
@@ -206,6 +224,15 @@ const STRINGS = {
     rc_absent_personal: "Frånvarande {d} · personliga skäl",
     rc_absent: "Frånvarande {d} · inget skäl angivet",
     rc_count: "Frånvarande {n}/{total} plenum",
+    background: "Bakgrund",
+    age: "{n} år",
+    born: "Född",
+    home: "Hemkommun",
+    profession: "Yrke",
+    education: "Utbildning",
+    career: "Karriär",
+    links: "Länkar",
+    website: "Webbplats",
     interests: "Bindningar",
     gifts: "Gåvor och resor",
     income: "Inkomster utanför uppdraget",
@@ -463,6 +490,49 @@ function details(key, open, summary, body) {
   return `<details class="more" data-key="${esc(key)}"${open ? " open" : ""}><summary>${summary}</summary><div class="more-body">${body}</div></details>`;
 }
 
+const PLATFORMS = { x: "X", instagram: "Instagram", facebook: "Facebook", threads: "Threads", bluesky: "Bluesky", tiktok: "TikTok", youtube: "YouTube", linkedin: "LinkedIn", mastodon: "Mastodon" };
+
+/** Collapsible background: born, home, profession, education, career and links. */
+export function backgroundSection(l, hass, state, open = false) {
+  if (!state || state.state === "unavailable") return "";
+  const a = state.attributes || {};
+  if (!a.profile_url) return "";
+  const age = Number(state.state);
+  const born = [a.birth_date ? formatDay(hass, a.birth_date) : a.birth_year, a.birthplace].filter(Boolean).join(", ");
+  const rows = [["born", born], ["home", a.home_municipality], ["profession", a.profession]]
+    .filter(([, v]) => v)
+    .map(([k, v]) => `<div class="strong">${esc(t(l, k))}</div><div>${esc(v)}</div>`)
+    .join("");
+  const parts = rows ? [`<div class="table kv">${rows}</div>`] : [];
+  const edu = a.education || [];
+  if (edu.length) {
+    parts.push(`<div class="sub-label">${esc(t(l, "education"))}</div><ul>${edu
+      .map((e) => `<li>${esc([e.name, e.institution, e.year].filter(Boolean).join(", "))}</li>`)
+      .join("")}</ul>`);
+  }
+  const career = a.career || [];
+  if (career.length) {
+    parts.push(`<div class="sub-label">${esc(t(l, "career"))}</div><ul>${career
+      .slice(0, 8)
+      .map((c) => `<li>${esc(c.position)}${c.period ? ` <span class="sub">${esc(c.period)}</span>` : ""}</li>`)
+      .join("")}</ul>`);
+  }
+  const links = [
+    a.website ? [t(l, "website"), a.website] : null,
+    a.wikipedia_url ? ["Wikipedia", a.wikipedia_url] : null,
+    ...(a.social || []).map((x) => [PLATFORMS[x.platform] || x.platform, x.url]),
+  ].filter(Boolean);
+  if (links.length) {
+    parts.push(`<div class="sub-label">${esc(t(l, "links"))}</div><div class="chips links">${links
+      .map(([name, url]) => `<span class="chip">${link(name, url)}</span>`)
+      .join("")}</div>`);
+  }
+  const sources = [link("eduskunta.fi", a.profile_url), a.wikidata_url ? link("Wikidata", a.wikidata_url) : ""].filter(Boolean).join(", ");
+  parts.push(`<div class="sub">${esc(t(l, "source"))}: ${sources}</div>`);
+  const summary = `${esc(t(l, "background"))} <span class="count">${[Number.isFinite(age) && state.state !== "unknown" ? esc(t(l, "age", { n: formatNumber(hass, age, 0) })) : "", esc(a.birthplace || "")].filter(Boolean).join(" · ")}</span>`;
+  return details("background", open, summary, parts.join(""));
+}
+
 /** Collapsible declarations of interest: positions, holdings, income and gifts. */
 export function interestsSection(l, hass, state, open = false) {
   if (!state || state.state === "unavailable" || state.state === "unknown") return "";
@@ -623,6 +693,7 @@ const STYLE = `
   .more-body ul { margin: 2px 0 8px; padding-left: 18px; }
   .sub-label { font-weight: 500; margin-top: 6px; }
   .table { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; margin: 4px 0 8px; }
+  .table.kv { grid-template-columns: auto 1fr; gap: 2px 16px; }
   .table .r { text-align: right; white-space: nowrap; }
   .table .strong { font-weight: 500; }
   .section .label { font-size: 0.78em; color: var(--secondary-text-color); margin-bottom: 4px; }
@@ -636,6 +707,7 @@ const STYLE = `
   a.link:hover { text-decoration: underline; }
   .title a.link { color: inherit; }
   .chip a.link { color: inherit; }
+  .chips.links .chip a.link { color: var(--primary-color, #03a9f4); }
   .actions { margin-top: 12px; }
   a.mail { display: inline-flex; align-items: center; gap: 6px; font-size: 0.9em; font-weight: 500;
            padding: 6px 14px; border-radius: 16px; text-decoration: none;
@@ -773,6 +845,9 @@ class EduskuntaMemberCard extends EduskuntaBase {
             .join("")}</div></div>`
         : "";
     this._open = this._open || new Set();
+    const backgroundHtml = this._config.show_background !== false
+      ? backgroundSection(l, this._hass, this._state(ents.background), this._open.has("background"))
+      : "";
     const interests = this._config.show_interests !== false
       ? interestsSection(l, this._hass, this._state(ents.declared_interests), this._open.has("interests"))
       : "";
@@ -810,6 +885,7 @@ class EduskuntaMemberCard extends EduskuntaBase {
       <div class="stats">${stats}</div>
       ${this._config.show_distribution !== false ? `<div class="section" data-entity="${esc(ents.attendance_term)}"><div class="label">${esc(t(l, "term_votes"))}</div>${distributionBar(l, term?.attributes, this._hass)}</div>` : ""}
       ${committees}
+      ${backgroundHtml}
       ${interests}
       ${funding}
       ${lobbying}
@@ -904,6 +980,7 @@ class EduskuntaEditor extends HTMLElement {
     { name: "show_committees", selector: { boolean: {} } },
     { name: "show_photo", selector: { boolean: {} } },
     { name: "show_roll_call", selector: { boolean: {} } },
+    { name: "show_background", selector: { boolean: {} } },
     { name: "show_interests", selector: { boolean: {} } },
     { name: "show_funding", selector: { boolean: {} } },
     { name: "show_lobbying", selector: { boolean: {} } },
@@ -916,6 +993,7 @@ class EduskuntaEditor extends HTMLElement {
     show_distribution: "Show vote distribution",
     show_committees: "Show committees",
     show_email: "Show the Ask by email button",
+    show_background: "Show background: education, career and links (collapsible)",
     show_interests: "Show declared interests (collapsible)",
     show_funding: "Show campaign funding (collapsible)",
     show_lobbying: "Show lobbying contacts (collapsible)",
@@ -926,7 +1004,7 @@ class EduskuntaEditor extends HTMLElement {
     show_session: "Show session status (sitting or on a break)",
   };
 
-  static defaults = { show_photo: true, show_distribution: true, show_committees: true, show_roll_call: true, show_interests: true, show_funding: true, show_lobbying: true, show_email: true };
+  static defaults = { show_photo: true, show_distribution: true, show_committees: true, show_roll_call: true, show_background: true, show_interests: true, show_funding: true, show_lobbying: true, show_email: true };
 
   setConfig(config) {
     this._config = config;

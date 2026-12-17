@@ -1,6 +1,6 @@
 {
   "name": "eduskunta-card",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Home Assistant dashboard cards for the Eduskunta integration",
   "type": "module",
   "license": "MIT",

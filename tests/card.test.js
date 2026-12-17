@@ -354,3 +354,29 @@ test("lobbying section lists contacts with local dates, or says there were none"
   assert.match(none, /No lobbying contacts naming this member in 1\.1\.2026–30\.6\.2026/);
   assert.equal(mod.lobbyingSection("fi", fiHass, { state: "unknown", attributes: {} }), "");
 });
+
+test("background section shows profile facts and links", () => {
+  const html = mod.backgroundSection("fi", fiHass, {
+    state: "57",
+    attributes: {
+      birth_date: "1969-05-19", birth_year: 1969, birthplace: "Rovaniemi", home_municipality: "Kuopio", profession: "poliisi, kirjailija",
+      education: [{ name: "Poliisin ammattitutkinto", institution: null, year: null }],
+      career: [{ position: "Mediafactory, toimitusjohtaja", period: "2010–2019" }],
+      website: "https://www.example.fi/", wikipedia_url: "https://fi.wikipedia.org/wiki/X",
+      social: [{ platform: "instagram", handle: "x", url: "https://www.instagram.com/x/" }, { platform: "x", handle: "y", url: "javascript:alert(1)" }],
+      profile_url: "https://www.eduskunta.fi/x", wikidata_url: "https://www.wikidata.org/wiki/Q1",
+    },
+  });
+  assert.match(html, /data-key="background"/);
+  assert.match(html, /Tausta <span class="count">57 v · Rovaniemi/);
+  assert.match(html, /Syntynyt<\/div><div>19\.5\.1969, Rovaniemi/);
+  assert.match(html, /Poliisin ammattitutkinto/);
+  assert.match(html, /Mediafactory, toimitusjohtaja <span class="sub">2010–2019/);
+  assert.match(html, />Kotisivu<\/a>/);
+  assert.match(html, />Instagram<\/a>/);
+  assert.doesNotMatch(html, /javascript:/);
+  assert.match(html, />Wikidata<\/a>/);
+  const bare = mod.backgroundSection("en", fiHass, { state: "unknown", attributes: { birth_year: 1980, profile_url: "https://www.eduskunta.fi/x" } });
+  assert.match(bare, /Born<\/div><div>1980/);
+  assert.doesNotMatch(bare, /years/);
+});

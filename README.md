@@ -32,6 +32,7 @@ Dashboard cards for the [Eduskunta](https://github.com/PilcQ/ha-eduskunta) integ
 - Current committees.
 - An **Ask by email** button that opens your email app with the MP's address, the latest vote as the subject and a polite opening ("Hei, … Hyvä kansanedustaja Sukunimi, halusin kysyä sinulta…", in Swedish or English when Home Assistant uses those).
 
+- Collapsible **Background** (age, birthplace, home municipality, profession, education, career, and links to the MP's website, social media and Wikipedia), turn it off with `show_background: false`.
 - Collapsible **Declarations of interest** (positions, holdings, income, gifts and trips), **Campaign funding** (costs, sources and donors of €1,500 or more in the latest parliamentary election) and **Lobbying contacts** (reported contacts from the Transparency Register in the latest half-year period: count, most active organisations, topics, how they made contact and when it was reported). Turn them off with `show_interests: false`, `show_funding: false` and `show_lobbying: false`. An open section stays open while the card updates.
 - The latest roll call: present (green), arrived late with the time, or away with the reason (orange): parliamentary duty, personal reason or no reason given. Next to it, how many of the last 20 sessions the MP missed. Turn it off with `show_roll_call: false`.
 
@@ -43,6 +44,7 @@ show_distribution: true
 show_committees: true
 show_photo: true
 show_roll_call: true
+show_background: true
 show_interests: true
 show_funding: true
 show_lobbying: true
