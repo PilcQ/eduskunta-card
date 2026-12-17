@@ -515,7 +515,7 @@ test("TV model: live, next and off air", () => {
   assert.equal(next.mode, "next");
   assert.equal(next.when, "18.12.2026 10.00");
   assert.equal(next.sub, "12 t 0 min kuluttua");
-  assert.match(next.poster, /^https:\/\/cdn\.videosync\.fi\//);
+  assert.match(next.poster, /^data:image\/svg\+xml/);
   const off = mod.tvModel("en", hkiHass, { state: "off", attributes: { next: null, latest_recording: { title: "Plenary", stream_url: "https://v/x.m3u8", url: "https://verkkolahetys.eduskunta.fi/fi/x" } } });
   assert.equal(off.mode, "off");
   assert.equal(off.title, "No live broadcast right now");

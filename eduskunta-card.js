@@ -8,7 +8,7 @@
  * - custom:eduskunta-tv-card       Eduskunta TV: the live broadcast, or when the next one starts
  */
 
-const CARD_VERSION = "0.7.0";
+const CARD_VERSION = "0.7.1";
 const DOMAIN = "eduskunta";
 
 export const BALLOT_COLORS = {
@@ -1310,8 +1310,10 @@ class EduskuntaChamberCard extends EduskuntaBase {
 
 
 const TV_SITE = "https://verkkolahetys.eduskunta.fi/fi";
-const TV_DEFAULT_IMAGE = "https://cdn.videosync.fi/events/eduskunta/common/images/2026_taysistunto1080p.jpeg";
 const HLS_SCRIPT = "/eduskunta/hls.light.min.js";
+// Stylized Parliament House at dusk, shown when nothing is live (drawn for this card).
+const TV_IDLE_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#071a33"/><stop offset=".55" stop-color="#16406d"/><stop offset=".78" stop-color="#3d6f9f"/><stop offset="1" stop-color="#0b1d33"/></linearGradient><radialGradient id="g" cx=".5" cy=".55" r=".45"><stop offset="0" stop-color="#9cc3ea" stop-opacity=".35"/><stop offset="1" stop-color="#9cc3ea" stop-opacity="0"/></radialGradient><linearGradient id="b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e9e2d6"/><stop offset="1" stop-color="#b8ad9c"/></linearGradient></defs><rect width="1600" height="900" fill="url(#s)"/><rect width="1600" height="900" fill="url(#g)"/><g fill="url(#b)"><rect x="440" y="214" width="720" height="16" opacity=".9"/><rect x="456" y="230" width="688" height="70"/><rect x="446" y="300" width="708" height="18"/><rect x="486" y="318" width="20" height="214" rx="2"/><rect x="534" y="318" width="20" height="214" rx="2"/><rect x="582" y="318" width="20" height="214" rx="2"/><rect x="630" y="318" width="20" height="214" rx="2"/><rect x="678" y="318" width="20" height="214" rx="2"/><rect x="726" y="318" width="20" height="214" rx="2"/><rect x="774" y="318" width="20" height="214" rx="2"/><rect x="822" y="318" width="20" height="214" rx="2"/><rect x="870" y="318" width="20" height="214" rx="2"/><rect x="918" y="318" width="20" height="214" rx="2"/><rect x="966" y="318" width="20" height="214" rx="2"/><rect x="1014" y="318" width="20" height="214" rx="2"/><rect x="1062" y="318" width="20" height="214" rx="2"/><rect x="1110" y="318" width="20" height="214" rx="2"/><rect x="430" y="532" width="740" height="16"/><rect x="400" y="548" width="800" height="16" opacity=".9"/><rect x="368" y="564" width="864" height="16" opacity=".8"/></g><rect x="486" y="318" width="644" height="214" fill="#0b2a4a" opacity=".55"/><g fill="url(#b)"><rect x="486" y="318" width="20" height="214" rx="2"/><rect x="534" y="318" width="20" height="214" rx="2"/><rect x="582" y="318" width="20" height="214" rx="2"/><rect x="630" y="318" width="20" height="214" rx="2"/><rect x="678" y="318" width="20" height="214" rx="2"/><rect x="726" y="318" width="20" height="214" rx="2"/><rect x="774" y="318" width="20" height="214" rx="2"/><rect x="822" y="318" width="20" height="214" rx="2"/><rect x="870" y="318" width="20" height="214" rx="2"/><rect x="918" y="318" width="20" height="214" rx="2"/><rect x="966" y="318" width="20" height="214" rx="2"/><rect x="1014" y="318" width="20" height="214" rx="2"/><rect x="1062" y="318" width="20" height="214" rx="2"/><rect x="1110" y="318" width="20" height="214" rx="2"/></g><rect y="580" width="1600" height="320" fill="#0b1d33" opacity=".85"/></svg>`;
+const TV_IDLE_IMAGE = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(TV_IDLE_SVG)}`;
 
 function httpsOrNull(url) {
   return typeof url === "string" && /^https:\/\//.test(url) ? url : null;
@@ -1347,7 +1349,7 @@ export function tvModel(l, hass, state, now = new Date()) {
         (a.title || "").toLowerCase().startsWith(t(l, `ch_${a.channel}`).toLowerCase()) ? "" : t(l, `ch_${a.channel}`),
         a.start ? t(l, "live_since", { time: isoTime(hass, a.start) }) : "",
       ].filter(Boolean).join(" · "),
-      poster: httpsOrNull(a.image) || TV_DEFAULT_IMAGE,
+      poster: httpsOrNull(a.image) || TV_IDLE_IMAGE,
       stream: httpsOrNull(a.stream_url),
       url: httpsOrNull(a.url),
       recording: null,
@@ -1362,13 +1364,13 @@ export function tvModel(l, hass, state, now = new Date()) {
       title: next.title || "",
       when: formatDateTime(hass, next.start),
       sub: countdown(l, next.start, now),
-      poster: httpsOrNull(next.image) || TV_DEFAULT_IMAGE,
+      poster: TV_IDLE_IMAGE,
       stream: null,
       url: httpsOrNull(next.url),
       recording,
     };
   }
-  return { mode: "off", title: t(l, "tv_off"), sub: "", poster: recording?.poster || TV_DEFAULT_IMAGE, stream: null, url: TV_SITE, recording };
+  return { mode: "off", title: t(l, "tv_off"), sub: "", poster: TV_IDLE_IMAGE, stream: null, url: TV_SITE, recording };
 }
 
 /** The text under the TV picture: what is on, who is speaking now and the item. */
@@ -1478,6 +1480,7 @@ class EduskuntaTvCard extends EduskuntaBase {
       return;
     }
     const m = tvModel(l, this._hass, this._state(entity));
+    if (m.mode !== "live" && httpsOrNull(this._config.image)) m.poster = this._config.image;
     // A stream that is playing keeps playing until the broadcast changes.
     if (this._playing && this._playing !== m.stream && this._playing !== m.recording?.stream) this._stop();
     const title = this._config.title ?? t(l, "tv");
@@ -1642,6 +1645,7 @@ class EduskuntaTvEditor extends EduskuntaEditor {
     { name: "autoplay", selector: { boolean: {} } },
     { name: "show_recording", selector: { boolean: {} } },
     { name: "show_speaker", selector: { boolean: {} } },
+    { name: "image", selector: { text: {} } },
   ];
 
   static labels = {
@@ -1649,6 +1653,7 @@ class EduskuntaTvEditor extends EduskuntaEditor {
     autoplay: "Start a live broadcast automatically (muted)",
     show_recording: "Offer the latest plenary recording when nothing is live",
     show_speaker: "Show who is speaking now and the item being handled",
+    image: "Own picture for when nothing is live (https address, optional)",
   };
 
   static defaults = { autoplay: false, show_recording: true, show_speaker: true };
