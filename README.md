@@ -86,6 +86,10 @@ show_live: true
 - **Live:** the broadcast's picture with a pulsing **SUORA** badge and a big play button. Press it and the plenary session (or question time, or a public committee hearing) plays right in the card, with sound.
 - **Who is speaking now:** under the picture, the MP or minister at the rostrum with their photo, group and when they started, and the agenda item being handled (*Käsittelyssä: Pääluokka 32 … · Ainoa käsittely*). It changes with each speech without interrupting the video. Turn it off with `show_speaker: false`.
 - **Off air:** a stylized picture of Parliament House at dusk (drawn for the card, no download) with **Seuraava suora lähetys**, the date and time and a countdown, for example *13 t 4 min kuluttua*, and a button to watch the latest plenary session as a recording.
+- **Session breaks:** while Parliament is on a break the picture changes with the season and the break's name, dates and when plenary sessions resume are shown on it, for example *Joulutauko · 19.12.2026–1.2.2027 · Täysistunnot jatkuvat 2.2.2027 (arvio) · vielä 43 pv*. Christmas has Parliament House in Christmas lights, Easter has bunnies and eggs, the election break has flags and a ballot box with the election day, and the winter, summer and autumn breaks have their own pictures. Turn it off with `show_break: false`. A live broadcast during a break (such as a public committee hearing) still plays as usual.
+
+<p align="center"><img src="https://raw.githubusercontent.com/PilcQ/eduskunta-card/main/images/tv-breaks.png" alt="Eduskunta TV card during Christmas, winter, election, Easter, summer and autumn breaks" width="820"></p>
+
 - A link opens the broadcast on verkkolahetys.eduskunta.fi.
 - The stream plays natively in Safari and the iOS app. Other browsers use [hls.js](https://github.com/video-dev/hls.js) (Apache-2.0), which the integration serves from your own Home Assistant, so no third-party CDN is contacted.
 
@@ -95,6 +99,7 @@ title: Eduskunta TV      # optional
 autoplay: false          # true starts a live broadcast automatically, muted
 show_recording: true     # offer the latest plenary recording when nothing is live
 show_speaker: true       # who is speaking now and the item being handled
+show_break: true         # seasonal picture and dates during a session break
 image: https://…/my.jpg  # optional: your own picture for when nothing is live
 ```
 
