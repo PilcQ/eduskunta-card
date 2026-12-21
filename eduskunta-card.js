@@ -8,7 +8,7 @@
  * - custom:eduskunta-tv-card       Eduskunta TV: the live broadcast, or when the next one starts
  */
 
-const CARD_VERSION = "0.8.1";
+const CARD_VERSION = "0.9.0";
 const DOMAIN = "eduskunta";
 
 export const BALLOT_COLORS = {
@@ -156,6 +156,11 @@ const STRINGS = {
     tv_speaking: "Speaking now",
     tv_item: "Now:",
     no_chamber: "Eduskunta integration not found. Add it first.",
+    spring_session: "Spring session",
+    autumn_session: "Autumn session",
+    badge_plenary: "Plenary",
+    passed: "Passed",
+    rejected: "Rejected",
   },
   fi: {
     member: "Kansanedustaja",
@@ -294,6 +299,11 @@ const STRINGS = {
     tv_speaking: "Puhuu nyt",
     tv_item: "Käsittelyssä:",
     no_chamber: "Eduskunta-integraatiota ei löytynyt. Lisää se ensin.",
+    spring_session: "Kevätistuntokausi",
+    autumn_session: "Syysistuntokausi",
+    badge_plenary: "Täysistunto",
+    passed: "Hyväksytty",
+    rejected: "Hylätty",
   },
   sv: {
     member: "Riksdagsledamot",
@@ -432,6 +442,11 @@ const STRINGS = {
     tv_speaking: "Talar nu",
     tv_item: "Behandlas:",
     no_chamber: "Integrationen Eduskunta hittades inte. Lägg till den först.",
+    spring_session: "Vårsession",
+    autumn_session: "Höstsession",
+    badge_plenary: "Plenum",
+    passed: "Godkänd",
+    rejected: "Förkastad",
   },
 };
 
@@ -977,6 +992,62 @@ export function sessionChips(l, hass, state) {
   return [{ cls: "ok", text: t(l, "in_session") }, ...(next ? [{ cls: "", text: next }] : [])];
 }
 
+/** Calendar season of a date: winter (Dec–Feb), spring, summer, autumn. */
+export function seasonOf(now = new Date()) {
+  const m = now.getMonth() + 1;
+  return m === 12 || m <= 2 ? "winter" : m <= 5 ? "spring" : m <= 8 ? "summer" : "autumn";
+}
+
+/** The built-in picture for each season, shared with the TV card (spring uses the Easter picture). */
+const SEASON_ART = { winter: "winter", spring: "easter", summer: "summer", autumn: "autumn" };
+
+function ownImage(url) {
+  return typeof url === "string" && /^(https:\/\/|\/local\/)/.test(url) ? url : "";
+}
+
+/**
+ * What the chamber card's picture banner shows: { image, art, title, sub, badge: {text, cls} }.
+ * During a break the picture is the break's own (as on the TV card), otherwise the season's.
+ * `image` in the card config is one address, or one per season / break type.
+ */
+export function chamberBanner(l, breakState, liveState, config = {}, now = new Date()) {
+  const a = breakState?.attributes || {};
+  const onBreak = breakState?.state === "on";
+  const season = seasonOf(now);
+  const type = a.break_type || "other";
+  const art = onBreak && TV_BREAK_SVG[type] ? type : SEASON_ART[season];
+  const own = config.image;
+  const image =
+    (typeof own === "object" && own ? ownImage(own[art]) || ownImage(own[season]) : ownImage(own)) ||
+    TV_BREAK_IMAGES[art];
+  const sub = onBreak ? t(l, `break_${type}`) : t(l, now.getMonth() < 6 ? "spring_session" : "autumn_session");
+  const lv = liveState?.attributes || {};
+  let badge;
+  if (liveState?.state === "on" && (lv.url || (lv.live || []).length)) badge = { text: t(l, "live"), cls: "live" };
+  else if (onBreak) badge = { text: t(l, "break_other"), cls: "break" };
+  else if (a.sitting_today) badge = { text: t(l, "badge_plenary"), cls: "ok" };
+  else badge = { text: t(l, "in_session"), cls: "ok" };
+  return { image, art, title: config.title ?? t(l, "chamber"), sub, badge };
+}
+
+/**
+ * "passed" or "rejected" when the vote's own title says that Yes means approving the proposal
+ * (final approval of a bill, a confidence vote); null when Yes and No are two rival proposals,
+ * on a tie, or when the numbers are missing.
+ */
+export function voteOutcome(a) {
+  const yes = Number(a?.yes);
+  const no = Number(a?.no);
+  if (!Number.isFinite(yes) || !Number.isFinite(no) || yes === no) return null;
+  const title = String(a?.title || "").trim();
+  const approval =
+    /^((lakiehdotuksen|lakiehdotusten|lopullinen)\s+)?hyväksyminen\b/i.test(title) ||
+    /^((lagförslagets|lagförslagens|slutligt)\s+)?(godkännande|antagande)\b/i.test(title) ||
+    /^(luottamuslause|förtroende)/i.test(title);
+  if (!approval) return null;
+  return (typeof a.passed === "boolean" ? a.passed : yes > no) ? "passed" : "rejected";
+}
+
 const STYLE = `
   ha-card { padding: 16px; }
   .header { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
@@ -1059,6 +1130,41 @@ const STYLE = `
            padding: 6px 14px; border-radius: 16px; text-decoration: none;
            color: var(--text-primary-color, #fff); background: var(--primary-color, #03a9f4); }
   a.mail:hover { filter: brightness(1.08); }
+  .banner { position: relative; height: 120px; border-radius: 12px; overflow: hidden;
+            background: var(--secondary-background-color); }
+  .banner[data-entity] { cursor: pointer; }
+  .banner img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
+                object-position: 50% 28%; display: block; }
+  .banner::after { content: ""; position: absolute; inset: 0; pointer-events: none;
+                   background: linear-gradient(to top, rgba(0,0,0,0.75) 0%, rgba(0,0,0,0.2) 50%, transparent 100%); }
+  .banner-row { position: absolute; left: 0; right: 0; bottom: 0; z-index: 1; padding: 10px 14px;
+                display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between;
+                gap: 4px 10px; color: #fff; }
+  .banner-text { flex: 1 1 auto; min-width: 0; text-shadow: 0 1px 3px rgba(0,0,0,.45); }
+  .banner-title { font-size: 1.3em; font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
+                  line-height: 1.15; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .banner-sub { font-size: 0.85em; opacity: .92; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .badge { flex: none; display: inline-flex; align-items: center; gap: 6px; max-width: 100%;
+           padding: 4px 10px; border-radius: 999px; background: rgba(0,0,0,0.55);
+           -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px);
+           border: 1px solid rgba(255,255,255,.35); color: #fff; font-size: 0.72em; font-weight: 700;
+           letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; }
+  .badge .bdot { width: 7px; height: 7px; border-radius: 50%; background: #fff; flex: none; }
+  .badge.live .bdot { background: #ff5252; animation: edk-pulse 1.6s ease-in-out infinite; }
+  @media (prefers-reduced-motion: reduce) { .badge.live .bdot { animation: none; } }
+  .chips.status { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .chips.status .chip { font-size: 0.8em; padding: 4px 10px; border-radius: 12px; white-space: normal; }
+  .divider { border-top: 1px solid var(--divider-color, rgba(0,0,0,.12)); margin: 14px -16px 12px; }
+  .vote-head { font-size: 0.75em; color: var(--secondary-text-color); text-transform: uppercase;
+               letter-spacing: .05em; }
+  .result-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin: 2px 0 6px; }
+  .result-row .result { font-size: 1.6em; font-weight: 700; line-height: 1.2; color: var(--primary-text-color); }
+  .outcome { font-size: 0.8em; font-weight: 600; padding: 3px 10px; border-radius: 12px; white-space: nowrap; }
+  .outcome.passed { background: rgba(46,125,50,.15); color: var(--success-color, #2e7d32);
+                    border: 1px solid rgba(46,125,50,.35); }
+  .outcome.rejected { background: rgba(198,40,40,.12); color: var(--error-color, #c62828);
+                      border: 1px solid rgba(198,40,40,.35); }
+  .chamber .vote { margin-top: 4px; }
 `;
 
 class EduskuntaBase extends HTMLElement {
@@ -1217,7 +1323,7 @@ class EduskuntaMemberCard extends EduskuntaBase {
     const chamberId = this._config.show_live !== false ? findDevices(this._hass).chamber : undefined;
     const onAir = chamberId ? liveChip(l, this._state(discover(this._hass, chamberId).live_broadcast)) : "";
     const rollCall = rc.length || onAir
-      ? `<div class="chips session" data-entity="${esc(ents.roll_call)}">${onAir}${rc
+      ? `<div class="chips session status" data-entity="${esc(ents.roll_call)}">${onAir}${rc
           .map((c) => `<span class="chip ${c.cls}">${esc(c.text)}</span>`)
           .join("")}</div>`
       : "";
@@ -1291,7 +1397,7 @@ class EduskuntaChamberCard extends EduskuntaBase {
 
     const status = this._config.show_session !== false ? sessionChips(l, this._hass, this._state(ents.session_break)) : [];
     const session = status.length
-      ? `<div class="chips session" data-entity="${esc(ents.session_break)}">${status
+      ? `<div class="chips session status" data-entity="${esc(ents.session_break)}">${status
           .map((c) => `<span class="chip ${c.cls}">${esc(c.text)}</span>`)
           .join("")}</div>`
       : "";
@@ -1311,14 +1417,32 @@ class EduskuntaChamberCard extends EduskuntaBase {
       this._config.show_speakers !== false ? speakersSection(l, this._hass, this._state(ents.top_speakers), this._open.has("speakers")) : "",
     ].join("");
 
+    const breakState = this._state(ents.session_break);
+    const banner = chamberBanner(l, breakState, this._config.show_live !== false ? this._state(ents.live_broadcast) : null, this._config);
+    const top =
+      this._config.show_banner === false
+        ? `<div class="title">${esc(banner.title)}</div>`
+        : `<div class="banner"${ents.session_break ? ` data-entity="${esc(ents.session_break)}"` : ""}>
+            <img src="${esc(banner.image)}" alt="" loading="lazy" decoding="async">
+            <div class="banner-row">
+              <div class="banner-text"><div class="banner-title">${esc(banner.title)}</div><div class="banner-sub">${esc(banner.sub)}</div></div>
+              <span class="badge ${banner.badge.cls}"><span class="bdot"></span>${esc(banner.badge.text)}</span>
+            </div>
+          </div>`;
+    const outcome = voteOutcome(a);
+    const score = Number.isFinite(a.yes) && Number.isFinite(a.no) ? `${a.yes} – ${a.no}` : vote?.state ?? "–";
+
     this._paint(`
-      <div class="header">
-        <div><div class="title">${esc(this._config.title ?? t(l, "chamber"))}</div>
-        <div class="sub">${esc(t(l, "latest"))}${a.start ? ` · ${esc(formatDateTime(this._hass, a.start))}` : ""}</div></div>
-        <span class="result" data-entity="${esc(ents.latest_vote)}">${esc(vote?.state ?? "–")}</span>
-      </div>
-      ${live}
+      <div class="chamber">
+      ${top}
       ${session}
+      ${live}
+      <div class="divider"></div>
+      <div class="vote-head">${esc(t(l, "latest"))}${a.start ? ` · ${esc(formatDateTime(this._hass, a.start))}` : ""}</div>
+      <div class="result-row">
+        <span class="result" data-entity="${esc(ents.latest_vote)}">${esc(score)}</span>
+        ${outcome ? `<span class="outcome ${outcome}">${esc(t(l, outcome))}</span>` : ""}
+      </div>
       <div class="vote" data-entity="${esc(ents.latest_vote)}">
         <div class="item">${link(a.item || "", matterUrl(a))}</div>
         <div class="what">${esc(a.title || "")}</div>
@@ -1327,6 +1451,7 @@ class EduskuntaChamberCard extends EduskuntaBase {
       <div class="bar">${bar}</div><div class="legend">${legend}</div>
       ${groups}
       ${chamberSections}
+      </div>
     `);
   }
 }
@@ -1684,6 +1809,8 @@ class EduskuntaEditor extends HTMLElement {
 class EduskuntaChamberEditor extends EduskuntaEditor {
   static schema = [
     { name: "title", selector: { text: {} } },
+    { name: "show_banner", selector: { boolean: {} } },
+    { name: "image", selector: { text: {} } },
     { name: "show_session", selector: { boolean: {} } },
     { name: "show_groups", selector: { boolean: {} } },
     { name: "show_recent", selector: { boolean: {} } },
@@ -1699,9 +1826,11 @@ class EduskuntaChamberEditor extends EduskuntaEditor {
     show_meetings: "Show upcoming committee meetings (collapsible)",
     show_speakers: "Show the most active speakers (collapsible)",
     show_live: "Show live broadcasts from verkkolahetys.eduskunta.fi",
+    show_banner: "Show the seasonal picture of Parliament House at the top",
+    image: "Own banner picture (https:// or /local/ address, optional)",
   };
 
-  static defaults = { show_session: true, show_groups: true, show_recent: true, show_agenda: true, show_meetings: true, show_speakers: true, show_live: true };
+  static defaults = { show_banner: true, show_session: true, show_groups: true, show_recent: true, show_agenda: true, show_meetings: true, show_speakers: true, show_live: true };
 }
 
 class EduskuntaTvEditor extends EduskuntaEditor {
