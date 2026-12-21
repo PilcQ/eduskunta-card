@@ -523,6 +523,43 @@ test("TV model: live, next and off air", () => {
   assert.equal(mod.tvModel("fi", hkiHass, { state: "on", attributes: { url: "javascript:alert(1)" } }).mode, "off");
 });
 
+test("TV model: a session break shows its picture, dates and when sessions resume", () => {
+  const brk = { state: "on", attributes: { break_type: "christmas", break_start: "2026-12-19", break_end: "2027-02-01", days_left: 43, next_session: "2027-02-02", next_session_estimated: true } };
+  const m = mod.tvModel("fi", hkiHass, liveState("off"), new Date("2026-12-21T10:00:00Z"), brk);
+  assert.equal(m.mode, "break");
+  assert.equal(m.brk.kicker, "Joulutauko");
+  assert.equal(m.brk.when, "19.12.2026–1.2.2027");
+  assert.equal(m.brk.sub, "Täysistunnot jatkuvat 2.2.2027 (arvio) · vielä 43 pv");
+  assert.equal(m.poster, mod.tvPoster("christmas"));
+  assert.notEqual(m.poster, mod.tvPoster("summer"));
+  assert.equal(mod.tvPoster("nonsense"), mod.tvPoster(undefined));
+  const vote = { state: "on", attributes: { break_type: "election", break_start: "2027-03-12", break_end: null, election_day: "2027-04-18", next_session: null } };
+  const e = mod.tvBreak("en", hkiHass, vote);
+  assert.equal(e.kicker, "Election break");
+  assert.equal(e.when, "from 12.3.2027");
+  assert.equal(e.sub, "Parliamentary election 18.4.2027");
+  assert.equal(mod.tvBreak("fi", hkiHass, { state: "off", attributes: {} }), null);
+  // A live broadcast during a break (a committee hearing) still plays.
+  const live = mod.tvModel("fi", hkiHass, { state: "on", attributes: { ...liveState().attributes } }, new Date(), brk);
+  assert.equal(live.mode, "live");
+});
+
+test("TV card shows the break overlay, and show_break: false turns it off", () => {
+  const hass = hassFixture();
+  hass.entities["binary_sensor.ek_live"] = reg("binary_sensor.ek_live", "live_broadcast", "ch");
+  hass.states["binary_sensor.ek_live"] = { state: "off", attributes: { next: null } };
+  hass.entities["binary_sensor.ek_break"] = reg("binary_sensor.ek_break", "session_break", "ch");
+  hass.states["binary_sensor.ek_break"] = { state: "on", attributes: { break_type: "summer", break_start: "2026-06-27", break_end: "2026-08-31", days_left: 10, next_session: "2026-09-01" } };
+  const card = document.createElement("eduskunta-tv-card");
+  card.setConfig({});
+  card.hass = hass;
+  assert.match(card.shadowRoot.innerHTML, /<div class="k">Kesätauko<\/div>/);
+  const off = document.createElement("eduskunta-tv-card");
+  off.setConfig({ show_break: false });
+  off.hass = hass;
+  assert.doesNotMatch(off.shadowRoot.innerHTML, /Kesätauko/);
+});
+
 test("TV card renders a play button for a live stream", () => {
   const hass = hassFixture();
   hass.entities["binary_sensor.ek_live"] = reg("binary_sensor.ek_live", "live_broadcast", "ch");
