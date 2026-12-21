@@ -602,3 +602,17 @@ test("TV card shows the current speaker and keeps the video when the speaker cha
   card.hass = { ...hass };
   assert.doesNotMatch(card.shadowRoot.innerHTML, /Puhuu nyt/);
 });
+
+test("earlier votes are a collapsible section", () => {
+  const html = mod.recentSection("fi", fiHass, [
+    { vote_id: "2026-140-3", title: "Talousarvio 2027", matter: "HE 175/2026 vp", matter_url: "https://www.eduskunta.fi/he", result: "145–36", start: "2026-12-18T11:40:00+02:00" },
+    { vote_id: "2026-140-2", title: "", result: "159–22" },
+  ]);
+  assert.match(html, /<details class="more" data-key="recent">/);
+  assert.match(html, /Aiemmat äänestykset <span class="count">2 äänestystä/);
+  assert.match(html, /18\.12\.2026 [^<]* · HE 175\/2026 vp/);
+  assert.match(html, /<a [^>]*>Talousarvio 2027<\/a><\/div><div class="r">145–36/);
+  assert.match(html, /2026-140-2/);
+  assert.match(mod.recentSection("fi", fiHass, [], true), /^$/);
+  assert.match(mod.recentSection("fi", fiHass, [{ title: "x", result: "1–0" }], true), /data-key="recent" open/);
+});

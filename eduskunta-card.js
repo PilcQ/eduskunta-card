@@ -8,7 +8,7 @@
  * - custom:eduskunta-tv-card       Eduskunta TV: the live broadcast, or when the next one starts
  */
 
-const CARD_VERSION = "0.8.0";
+const CARD_VERSION = "0.8.1";
 const DOMAIN = "eduskunta";
 
 export const BALLOT_COLORS = {
@@ -78,6 +78,7 @@ const STRINGS = {
     agenda: "Plenary agenda",
     committees_title: "Committee meetings",
     meetings_count: "{n} in the next 2 weeks",
+    votes_count: "{n} votes",
     no_meetings: "No committee meetings in the next 2 weeks",
     followed: "Followed: {names}",
     top_speakers: "Most active speakers",
@@ -215,6 +216,7 @@ const STRINGS = {
     agenda: "Täysistunnon esityslista",
     committees_title: "Valiokuntien kokoukset",
     meetings_count: "{n} seuraavan 2 viikon aikana",
+    votes_count: "{n} äänestystä",
     no_meetings: "Ei valiokuntien kokouksia seuraavan 2 viikon aikana",
     followed: "Seuraamasi: {names}",
     top_speakers: "Aktiivisimmat puhujat",
@@ -352,6 +354,7 @@ const STRINGS = {
     agenda: "Plenums föredragningslista",
     committees_title: "Utskottsmöten",
     meetings_count: "{n} de närmaste 2 veckorna",
+    votes_count: "{n} omröstningar",
     no_meetings: "Inga utskottsmöten de närmaste 2 veckorna",
     followed: "Följda: {names}",
     top_speakers: "Mest aktiva talare",
@@ -686,6 +689,20 @@ export function committeesSection(l, hass, state, open = false) {
     : `<div class="sub">${esc(t(l, "no_meetings"))}</div>`;
   const summary = `${esc(t(l, "committees_title"))} <span class="count">${esc(t(l, "meetings_count", { n: formatNumber(hass, count, 0) }))}${followedFirst ? " ★" : ""}</span>`;
   return details("committees", open, summary, body);
+}
+
+/** Collapsible list of the previous plenary votes with their results. */
+export function recentSection(l, hass, recent, open = false) {
+  const votes = recent || [];
+  if (!votes.length) return "";
+  const rows = votes
+    .map((r) => {
+      const meta = [r.start ? formatDateTime(hass, r.start) : "", r.matter].filter(Boolean).join(" · ");
+      return `<div>${meta ? `<div class="sub">${esc(meta)}</div>` : ""}${link(r.title || r.vote_id, matterUrl(r))}</div><div class="r">${esc(r.result)}</div>`;
+    })
+    .join("");
+  const summary = `${esc(t(l, "recent"))} <span class="count">${esc(t(l, "votes_count", { n: formatNumber(hass, votes.length, 0) }))}</span>`;
+  return details("recent", open, summary, `<div class="recent">${rows}</div>`);
 }
 
 /** Collapsible top 10 speakers of the last 30 days; followed members in bold. */
@@ -1288,16 +1305,11 @@ class EduskuntaChamberCard extends EduskuntaBase {
     const live = this._config.show_live !== false ? liveBanner(l, this._hass, this._state(ents.live_broadcast), ents.live_broadcast) : "";
     this._open = this._open || new Set();
     const chamberSections = [
+      this._config.show_recent !== false ? recentSection(l, this._hass, a.recent, this._open.has("recent")) : "",
       this._config.show_agenda !== false ? agendaSection(l, this._hass, this._state(ents.plenary_agenda), this._open.has("agenda")) : "",
       this._config.show_meetings !== false ? committeesSection(l, this._hass, this._state(ents.committee_meetings), this._open.has("committees")) : "",
       this._config.show_speakers !== false ? speakersSection(l, this._hass, this._state(ents.top_speakers), this._open.has("speakers")) : "",
     ].join("");
-    const recent =
-      this._config.show_recent !== false && (a.recent || []).length
-        ? `<div class="section"><div class="label">${esc(t(l, "recent"))}</div><div class="recent">${a.recent
-            .map((r) => `<div>${link(r.title || r.vote_id, matterUrl(r))}</div><div class="r">${esc(r.result)}</div>`)
-            .join("")}</div></div>`
-        : "";
 
     this._paint(`
       <div class="header">
@@ -1314,7 +1326,6 @@ class EduskuntaChamberCard extends EduskuntaBase {
       </div>
       <div class="bar">${bar}</div><div class="legend">${legend}</div>
       ${groups}
-      ${recent}
       ${chamberSections}
     `);
   }
@@ -1635,7 +1646,7 @@ class EduskuntaEditor extends HTMLElement {
     show_photo: "Show the member's photo",
     show_roll_call: "Show the latest roll call (present or away and why)",
     show_groups: "Show group majorities",
-    show_recent: "Show earlier votes",
+    show_recent: "Show earlier votes (collapsible)",
     show_session: "Show session status (sitting or on a break)",
   };
 

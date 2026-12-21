@@ -63,8 +63,7 @@ show_live: true
 - The latest result in large type, for example `123–64`, with a Yes / No / Blank / Absent bar.
 - A Close vote badge when the margin is under the integration's threshold.
 - Each parliamentary group's majority as a coloured tile.
-- The five previous votes.
-- Collapsible **Plenary agenda** (items of today's or the next session with their stage), **Committee meetings** (every meeting of the next two weeks, with the committees of your followed MPs marked in green) and **Most active speakers** (top 10 of the last 30 days, your followed MPs in bold).
+- Collapsible **Earlier votes** (the five previous votes with date, matter and result), **Plenary agenda** (items of today's or the next session with their stage), **Committee meetings** (every meeting of the next two weeks, with the committees of your followed MPs marked in green) and **Most active speakers** (top 10 of the last 30 days, your followed MPs in bold).
 - Every topic links straight to the matter's page on eduskunta.fi.
 
 ```yaml
