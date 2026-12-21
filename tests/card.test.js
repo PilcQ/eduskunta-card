@@ -127,7 +127,7 @@ test("chamber card shows result, close vote and groups", () => {
   card.setConfig({});
   card.hass = hassFixture();
   const html = card.shadowRoot.innerHTML;
-  assert.match(html, /123–64/);
+  assert.match(html, /123 – 64/);
   assert.match(html, /Tiukka äänestys/);
   assert.match(html, />kok</);
   assert.match(html, /Edellinen/);
@@ -255,7 +255,7 @@ test("chamber card shows the session status", () => {
   const html = card.shadowRoot.innerHTML;
   assert.match(html, /Kesätauko 22\.7\.2026–31\.8\.2026 · vielä 30 pv/);
   card.setConfig({ show_session: false });
-  assert.doesNotMatch(card.shadowRoot.innerHTML, /Kesätauko/);
+  assert.doesNotMatch(card.shadowRoot.innerHTML, /Kesätauko 22/);
 });
 
 test("roll call chips show the absence reason", () => {
@@ -615,4 +615,94 @@ test("earlier votes are a collapsible section", () => {
   assert.match(html, /2026-140-2/);
   assert.match(mod.recentSection("fi", fiHass, [], true), /^$/);
   assert.match(mod.recentSection("fi", fiHass, [{ title: "x", result: "1–0" }], true), /data-key="recent" open/);
+});
+
+test("season of a date", () => {
+  assert.equal(mod.seasonOf(new Date(2026, 11, 21)), "winter");
+  assert.equal(mod.seasonOf(new Date(2027, 1, 28)), "winter");
+  assert.equal(mod.seasonOf(new Date(2027, 2, 1)), "spring");
+  assert.equal(mod.seasonOf(new Date(2027, 6, 1)), "summer");
+  assert.equal(mod.seasonOf(new Date(2027, 9, 1)), "autumn");
+});
+
+test("chamber banner: picture, subtitle and status badge", () => {
+  const winterDay = new Date(2027, 1, 10);
+  const xmas = breakState({ break_type: "christmas", break_start: "2026-12-19", break_end: "2027-01-11" });
+  const b = mod.chamberBanner("fi", xmas, null, {}, new Date(2026, 11, 21));
+  assert.equal(b.art, "christmas");
+  assert.equal(b.title, "Eduskunta");
+  assert.equal(b.sub, "Joulutauko");
+  assert.deepEqual(b.badge, { text: "Istuntotauko", cls: "break" });
+  assert.ok(b.image.startsWith("data:image/svg+xml"));
+
+  const sitting = { state: "off", attributes: { sitting_today: true } };
+  const s = mod.chamberBanner("en", sitting, null, {}, winterDay);
+  assert.equal(s.art, "winter");
+  assert.equal(s.sub, "Spring session");
+  assert.deepEqual(s.badge, { text: "Plenary", cls: "ok" });
+
+  const autumn = mod.chamberBanner("sv", { state: "off", attributes: {} }, null, { title: "Riksdag" }, new Date(2026, 9, 1));
+  assert.equal(autumn.art, "autumn");
+  assert.equal(autumn.sub, "Höstsession");
+  assert.equal(autumn.title, "Riksdag");
+  assert.equal(autumn.badge.text, "Session pågår");
+
+  const live = mod.chamberBanner("fi", sitting, liveState(), {}, winterDay);
+  assert.deepEqual(live.badge, { text: "SUORA", cls: "live" });
+  // Spring sitting uses the spring picture; a missing break sensor still gives a picture.
+  assert.equal(mod.chamberBanner("fi", undefined, null, {}, new Date(2027, 3, 1)).art, "easter");
+});
+
+test("chamber banner accepts own pictures, one or per season", () => {
+  const off = { state: "off", attributes: {} };
+  const summer = new Date(2027, 6, 1);
+  assert.equal(mod.chamberBanner("fi", off, null, { image: "/local/edk.webp" }, summer).image, "/local/edk.webp");
+  assert.equal(mod.chamberBanner("fi", off, null, { image: { summer: "https://x.fi/k.webp" } }, summer).image, "https://x.fi/k.webp");
+  const xmas = breakState({ break_type: "christmas" });
+  assert.equal(mod.chamberBanner("fi", xmas, null, { image: { christmas: "/local/j.webp", winter: "/local/t.webp" } }, new Date(2026, 11, 21)).image, "/local/j.webp");
+  assert.equal(mod.chamberBanner("fi", xmas, null, { image: { winter: "/local/t.webp" } }, new Date(2026, 11, 21)).image, "/local/t.webp");
+  assert.ok(mod.chamberBanner("fi", off, null, { image: "javascript:alert(1)" }, summer).image.startsWith("data:image/svg+xml"));
+});
+
+test("vote outcome only when Yes means approving", () => {
+  assert.equal(mod.voteOutcome({ yes: 97, no: 84, title: "Lakiehdotuksen hyväksyminen JAA / hylkääminen EI" }), "passed");
+  assert.equal(mod.voteOutcome({ yes: 60, no: 100, title: "Hyväksyminen" }), "rejected");
+  assert.equal(mod.voteOutcome({ yes: 105, no: 80, title: "Luottamuslause valtioneuvostolle JAA / Joona Räsäsen ehdotus EI" }), "passed");
+  assert.equal(mod.voteOutcome({ yes: 105, no: 80, title: "Lagförslagets godkännande" }), "passed");
+  assert.equal(mod.voteOutcome({ yes: 105, no: 80, title: "Valiokunnan mietintö JAA / Li Anderssonin ehdotus EI" }), null);
+  assert.equal(mod.voteOutcome({ yes: 90, no: 90, title: "Hyväksyminen" }), null);
+  assert.equal(mod.voteOutcome({ title: "Hyväksyminen" }), null);
+});
+
+test("chamber card: banner, divider, latest vote header and outcome", () => {
+  const hass = hassFixture();
+  hass.states["sensor.ek_latest"].attributes.title = "Lakiehdotuksen hyväksyminen JAA / hylkääminen EI";
+  hass.states["sensor.ek_latest"].attributes.start = "2026-12-18T12:03:00+02:00";
+  hass.config = { country: "FI", time_zone: "Europe/Helsinki" };
+  const card = document.createElement("eduskunta-chamber-card");
+  card.setConfig({});
+  card.hass = hass;
+  const html = card.shadowRoot.innerHTML;
+  assert.ok(html.includes('class="banner"'));
+  assert.match(html, /class="banner-title">Eduskunta</);
+  assert.match(html, /class="badge /);
+  assert.ok(html.includes('class="divider"'));
+  assert.match(html, /class="vote-head">Viimeisin äänestys · 18\.12\.2026/);
+  assert.match(html, /class="outcome passed">Hyväksytty</);
+  // The result has moved out of a header next to the title.
+  assert.ok(!html.includes('class="header"'));
+
+  card.setConfig({ show_banner: false, title: "Sali" });
+  const plain = card.shadowRoot.innerHTML;
+  assert.ok(!plain.includes('class="banner"'));
+  assert.match(plain, /class="title">Sali</);
+});
+
+test("chamber card shows no outcome for rival proposals", () => {
+  const hass = hassFixture();
+  hass.states["sensor.ek_latest"].attributes.title = "Mietintö JAA / Ehdotus EI";
+  const card = document.createElement("eduskunta-chamber-card");
+  card.setConfig({});
+  card.hass = hass;
+  assert.ok(!card.shadowRoot.innerHTML.includes('class="outcome'));
 });

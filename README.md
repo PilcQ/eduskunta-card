@@ -58,9 +58,22 @@ show_live: true
 
 ### Whole chamber: `custom:eduskunta-chamber-card`
 
+<p align="center"><img src="https://raw.githubusercontent.com/PilcQ/eduskunta-card/main/images/chamber-banner.png" alt="Chamber card banner during the Christmas, Easter, summer and autumn breaks" width="820"></p>
+
+- **Picture banner** at the top: Parliament House in the picture of the season (winter, spring, summer, autumn) or of the current break (Christmas, Easter, election…), the same pictures as the TV card, drawn into the card so nothing is downloaded. Bottom left **EDUSKUNTA** and the session period or break (*Syysistuntokausi*, *Joulutauko*); bottom right a status badge: **SUORA** while on air, **Täysistunto** on a sitting day, **Istuntotauko** during a break, otherwise **Istuntokausi**. `show_banner: false` gives a plain title instead. Use your own picture with `image: /local/eduskunta.webp`, or one per season or break:
+
+  ```yaml
+  image:
+    winter: /local/eduskunta-talvi.webp
+    spring: /local/eduskunta-kevat.webp
+    summer: /local/eduskunta-kesa.webp
+    autumn: /local/eduskunta-syksy.webp
+    christmas: /local/eduskunta-joulu.webp   # optional, per break type
+  ```
+
 - **Live broadcast:** while Parliament is on air at verkkolahetys.eduskunta.fi, a red banner with a pulsing **SUORA** badge, what is on (plenary session, question time, a public committee hearing…), when it started and a **Katso** button that opens the stream. Otherwise one quiet line with the next scheduled broadcast. Turn it off with `show_live: false`.
-- Session status under the title: **In session** or **Plenary session today at 10.00** in green, or the break in orange with its dates and days left, for example *Joulutauko 18.12.2026–1.2.2027 · vielä 46 pv*, and the next plenary session (marked as an estimate until its agenda is published).
-- The latest result in large type, for example `123–64`, with a Yes / No / Blank / Absent bar.
+- Session status pills under the banner: **In session** or **Plenary session today at 10.00** in green, or the break in orange with its dates and days left, for example *Joulutauko 18.12.2026–1.2.2027 · vielä 46 pv*, and the next plenary session (marked as an estimate until its agenda is published).
+- A divider, then **LATEST VOTE · 18.12.2026 12.03** and the result in large type, for example `97 – 84`, with a green **Hyväksytty** or red **Hylätty** pill when the vote's own title says that Yes means approving (final approval of a bill, a confidence vote). When Yes and No are two rival proposals, only the numbers are shown. Below, a Yes / No / Blank / Absent bar.
 - A Close vote badge when the margin is under the integration's threshold.
 - Each parliamentary group's majority as a coloured tile.
 - Collapsible **Earlier votes** (the five previous votes with date, matter and result), **Plenary agenda** (items of today's or the next session with their stage), **Committee meetings** (every meeting of the next two weeks, with the committees of your followed MPs marked in green) and **Most active speakers** (top 10 of the last 30 days, your followed MPs in bold).
@@ -68,6 +81,7 @@ show_live: true
 
 ```yaml
 type: custom:eduskunta-chamber-card
+show_banner: true
 show_session: true
 show_groups: true
 show_recent: true
