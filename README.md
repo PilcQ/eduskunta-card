@@ -126,27 +126,88 @@ A holiday comes before a break, and a break before the season. The TV card shows
 
 ### Your own pictures
 
-Turn on **Use your own picture** in the card editor and fill in the addresses you want, or write them in YAML. They work the same way in both cards. One picture for everything:
+Both the chamber card and the TV card can show your own pictures instead of the built-in ones. The same picture works in both cards.
+
+#### Picture requirements
+
+| | Requirement |
+| --- | --- |
+| Size | **1600 × 900 px**, landscape, 16:9 |
+| Smallest useful size | 1280 × 720 px |
+| Format | WebP (recommended), JPG or PNG |
+| File size | under 300 KB recommended, so that the dashboard opens quickly |
+| File name | lower-case letters, digits and hyphens, for example `my-picture.webp`; no spaces or ä, ö, å |
+| Address | starts with `/local/` (a file in your Home Assistant) or `https://` (a file on the web); `http://` does not work |
+
+Other shapes work too, but the cards crop them: the picture always fills the whole area and is never stretched.
+
+#### What is visible
+
+- **TV card:** the whole picture when it is 16:9. The card's title is in the top right corner and the text at the bottom left.
+- **Chamber card:** a strip 120 px high and as wide as the card, taken from a little above the middle. A wider card shows a lower strip of the picture:
+
+| Card width | Visible part of a 1600 × 900 px picture, from the top |
+| --- | --- |
+| 340 px (phone) | 110–730 px |
+| 440 px | 170–640 px |
+| 500 px | 200–600 px |
+| 800 px | 260–510 px |
+
+Keep the main subject **260–450 px from the top** and the area below it calm. The cards darken the bottom of the picture so that the white text stands out, so do not darken it yourself or write text on the picture. You can draw on top of [this template](https://raw.githubusercontent.com/PilcQ/eduskunta-card/main/images/own-picture-template.png):
+
+<p align="center"><img src="https://raw.githubusercontent.com/PilcQ/eduskunta-card/main/images/own-picture-template.png" alt="Template 1600 × 900 px: background at the top, main subject at 260–450 px, calm area for text below" width="640"></p>
+
+#### Step by step
+
+1. Save the picture in the folder `/config/www/eduskunta/`, for example with the **File editor** or **Samba share** app. Create the folders if they do not exist.
+2. If you had to create the `www` folder, restart Home Assistant once.
+3. Check the address in a browser: `/config/www/eduskunta/my-picture.webp` opens at `http://<your Home Assistant>:8123/local/eduskunta/my-picture.webp`.
+4. Edit the chamber card or the TV card and turn on **Use your own picture** (*Käytä omaa kuvaa*).
+5. Write `/local/eduskunta/my-picture.webp` in **All other times** (*Kaikki muut ajat*) to use it all year. To use different pictures, fill in the seasons, breaks and holidays you want.
+6. Save, and do the same in the other card.
+
+Files in the `www` folder can be opened without signing in by anyone who can reach your Home Assistant and knows the address, so do not put private pictures there.
+
+#### YAML
+
+One picture for everything:
 
 ```yaml
+type: custom:eduskunta-chamber-card   # or custom:eduskunta-tv-card
 use_own_image: true
-image: /local/eduskunta/my.webp
+image: /local/eduskunta/my-picture.webp
 ```
 
-Or one per season, break or holiday, with the names from the table above. Every line is optional, and `default` is used for the rest:
+Different pictures. Every line is optional:
 
 ```yaml
+type: custom:eduskunta-chamber-card   # or custom:eduskunta-tv-card
 use_own_image: true
 image:
-  default: /local/eduskunta/my.webp
-  winter: /local/eduskunta/winter.webp
-  mayday: /local/eduskunta/mayday.webp
+  default: /local/eduskunta/my-picture.webp         # when nothing below fits
+  winter: /local/eduskunta/winter.webp              # December–February, and the winter break
+  spring: /local/eduskunta/spring.webp              # March–May
+  summer: /local/eduskunta/summer.webp              # June–August, and the summer break
+  autumn: /local/eduskunta/autumn.webp              # September–November, and the autumn break
+  christmas: /local/eduskunta/christmas.webp        # Christmas break
+  easter: /local/eduskunta/easter.webp              # Easter break
+  election: /local/eduskunta/election.webp          # election break
+  newyear: /local/eduskunta/newyear.webp            # 31 December–1 January
+  mayday: /local/eduskunta/mayday.webp              # 30 April–1 May
+  midsummer: /local/eduskunta/midsummer.webp        # Midsummer Eve and Midsummer Day
+  independence: /local/eduskunta/independence.webp  # 6 December
 ```
 
-- Turn the option off to return to the built-in pictures. The addresses stay in the card for later.
-- If a holiday or break has no picture of its own, your season's picture is used, then `default`, then the built-in one.
-- An address starts with `https://` or `/local/`. Files in Home Assistant's `/config/www/` folder have the address `/local/`.
-- Recommended: 1600 × 900 px (16:9), WebP or JPG, under 300 KB. The TV card shows the whole picture. The chamber card shows a 120 px high strip a little above the middle, so keep the subject about 270–500 px from the top.
+The card uses the first of your pictures that fits the day: holiday, session break, season, `default`. In spring, `easter` is used if there is no `spring` picture. If none fits, it shows the built-in picture. `use_own_image: false` returns to the built-in pictures and keeps your addresses.
+
+#### If the picture does not show
+
+- **A drawn Parliament House is shown:** the file was not found. Check the address as in step 3; upper and lower case matter.
+- **A built-in photo is shown:** the option is off, no picture is set for today, or the address does not start with `/local/` or `https://`.
+- **The old picture is shown after you replaced the file:** the browser remembers it. Reload the page, or give the new file a new name.
+- **The TV card shows another picture:** a live broadcast always uses its own preview picture.
+
+### In all cards
 
 The cards find the integration's entities by themselves, have a visual editor, and open the entity's history when you click a value.
 
