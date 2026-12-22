@@ -633,7 +633,7 @@ test("chamber banner: picture, subtitle and status badge", () => {
   assert.equal(b.title, "Eduskunta");
   assert.equal(b.sub, "Joulutauko");
   assert.deepEqual(b.badge, { text: "Istuntotauko", cls: "break" });
-  assert.ok(b.image.startsWith("data:image/svg+xml"));
+  assert.ok(b.image.startsWith("/eduskunta/pictures/christmas.webp"));
 
   const sitting = { state: "off", attributes: { sitting_today: true } };
   const s = mod.chamberBanner("en", sitting, null, {}, winterDay);
@@ -661,7 +661,7 @@ test("chamber banner accepts own pictures, one or per season", () => {
   const xmas = breakState({ break_type: "christmas" });
   assert.equal(mod.chamberBanner("fi", xmas, null, { image: { christmas: "/local/j.webp", winter: "/local/t.webp" } }, new Date(2026, 11, 21)).image, "/local/j.webp");
   assert.equal(mod.chamberBanner("fi", xmas, null, { image: { winter: "/local/t.webp" } }, new Date(2026, 11, 21)).image, "/local/t.webp");
-  assert.ok(mod.chamberBanner("fi", off, null, { image: "javascript:alert(1)" }, summer).image.startsWith("data:image/svg+xml"));
+  assert.ok(mod.chamberBanner("fi", off, null, { image: "javascript:alert(1)" }, summer).image.startsWith("/eduskunta/pictures/summer.webp"));
 });
 
 test("vote outcome only when Yes means approving", () => {
@@ -705,4 +705,116 @@ test("chamber card shows no outcome for rival proposals", () => {
   card.setConfig({});
   card.hass = hass;
   assert.ok(!card.shadowRoot.innerHTML.includes('class="outcome'));
+});
+
+function tvCard(config, { live = { state: "off", attributes: { next: null } }, brk = { state: "off", attributes: {} } } = {}) {
+  const hass = hassFixture();
+  hass.entities["binary_sensor.ek_live"] = reg("binary_sensor.ek_live", "live_broadcast", "ch");
+  hass.states["binary_sensor.ek_live"] = live;
+  hass.entities["binary_sensor.ek_break"] = reg("binary_sensor.ek_break", "session_break", "ch");
+  hass.states["binary_sensor.ek_break"] = brk;
+  const card = document.createElement("eduskunta-tv-card");
+  card.setConfig(config);
+  card.hass = hass;
+  return card.shadowRoot.innerHTML;
+}
+
+const PHOTO = (key) => `/eduskunta/pictures/${key}.webp?v=`;
+
+test("holidays: May Day, Independence Day and Midsummer", () => {
+  const on = (y, m, d) => mod.holidayOf(new Date(y, m - 1, d, 12));
+  assert.deepEqual([on(2027, 4, 29), on(2027, 4, 30), on(2027, 5, 1), on(2027, 5, 2)], [null, "mayday", "mayday", null]);
+  assert.deepEqual([on(2026, 12, 5), on(2026, 12, 6), on(2026, 12, 7)], [null, "independence", null]);
+  assert.deepEqual([on(2026, 12, 30), on(2026, 12, 31), on(2027, 1, 1), on(2027, 1, 2)], [null, "newyear", "newyear", null]);
+  // Midsummer Day is the Saturday on 20-26 June, the eve the day before.
+  assert.deepEqual([on(2027, 6, 24), on(2027, 6, 25), on(2027, 6, 26), on(2027, 6, 27)], [null, "midsummer", "midsummer", null]);
+  assert.deepEqual([on(2026, 6, 18), on(2026, 6, 19), on(2026, 6, 20), on(2026, 6, 26), on(2026, 6, 27)], [null, "midsummer", "midsummer", null, null]);
+  // One pair of days every year.
+  for (let y = 2026; y < 2046; y++) {
+    const days = Array.from({ length: 30 }, (_, k) => k + 1).filter((d) => on(y, 6, d));
+    assert.equal(days.length, 2);
+    assert.equal(new Date(y, 5, days[1]).getDay(), 6);
+  }
+});
+
+test("built-in picture: the holiday's, then the break's, then the season's", () => {
+  const pic = (type, ...ymd) => mod.cardPicture({}, type, new Date(...ymd));
+  assert.ok(pic(null, 2027, 4, 1).image.startsWith(PHOTO("mayday")));
+  assert.ok(pic("christmas", 2026, 11, 21).image.startsWith(PHOTO("christmas")));
+  assert.ok(pic("christmas", 2027, 0, 1).image.startsWith(PHOTO("newyear")));
+  assert.ok(pic("other", 2027, 6, 5).image.startsWith(PHOTO("summer")));
+  assert.ok(pic("summer", 2027, 5, 26).image.startsWith(PHOTO("midsummer")));
+  // The drawn picture stands behind it, for an integration version without the pictures.
+  assert.ok(pic("christmas", 2026, 11, 21).fallback.startsWith("data:image/svg+xml"));
+});
+
+test("own pictures: holiday, break, season, the common one, then the built-in", () => {
+  const april = new Date(2027, 3, 1);
+  const image = { spring: "/local/kevat.webp", easter: "/local/paasiainen.webp" };
+  const own = (img, type = null, now = april) => mod.cardPicture({ image: img }, type, now).image;
+  assert.equal(own(image, "easter"), "/local/paasiainen.webp");
+  // An ordinary spring day is not Easter.
+  assert.equal(own(image), "/local/kevat.webp");
+  assert.equal(own(image, "election"), "/local/kevat.webp");
+  assert.equal(own({ ...image, mayday: "/local/vappu.webp" }, null, new Date(2027, 3, 30)), "/local/vappu.webp");
+  // Without a spring picture the Easter one is used.
+  assert.equal(own({ easter: "/local/p.webp" }), "/local/p.webp");
+  assert.equal(own({ default: "/local/a.webp", summer: "/local/k.webp" }), "/local/a.webp");
+  assert.equal(own("/local/one.webp", "easter"), "/local/one.webp");
+  for (const none of [{ summer: "/local/k.webp" }, { spring: "javascript:alert(1)" }, "nope", undefined]) {
+    assert.ok(own(none).startsWith(PHOTO("spring")));
+  }
+});
+
+test("use_own_image: false returns to the built-in pictures without losing the own ones", () => {
+  const config = { image: "/local/one.webp" };
+  assert.equal(mod.cardPicture(config, null).image, "/local/one.webp");
+  assert.equal(mod.cardPicture({ ...config, use_own_image: true }, null).image, "/local/one.webp");
+  assert.ok(mod.cardPicture({ ...config, use_own_image: false }, null).image.startsWith("/eduskunta/pictures/"));
+});
+
+test("TV card shows the same pictures as the chamber card", () => {
+  const xmas = { state: "on", attributes: { break_type: "christmas", break_start: "2026-12-19" } };
+  const today = mod.cardPicture({}, null).image;
+  assert.ok(tvCard({}).includes(today));
+  assert.ok(tvCard({ image: "/local/edk.webp" }).includes("/local/edk.webp"));
+  assert.ok(tvCard({ image: "https://x.fi/a.webp" }).includes("https://x.fi/a.webp"));
+  assert.ok(tvCard({ image: { christmas: "/local/joulu.webp" } }, { brk: xmas }).includes("/local/joulu.webp"));
+  assert.ok(tvCard({ image: { christmas: "/local/joulu.webp" }, show_break: false }, { brk: xmas }).includes(today));
+  // A live broadcast keeps its own picture.
+  assert.ok(!tvCard({ image: "/local/edk.webp" }, { live: liveState() }).includes("/local/"));
+});
+
+test("a picture address cannot break out of the style", () => {
+  const html = tvCard({ image: `/local/a");color:red;x:url("b'.webp` });
+  assert.ok(html.includes("/local/a%22);color:red;x:url(%22b"));
+});
+
+test("editors: Use own picture opens a field per season and holiday", () => {
+  for (const tag of ["eduskunta-tv-card-editor", "eduskunta-chamber-card-editor"]) {
+    const editor = document.createElement(tag);
+    const saved = [];
+    editor.addEventListener("config-changed", (ev) => saved.push(ev.detail.config));
+    editor.setConfig({ type: "x" });
+    editor.hass = hassFixture();
+    const form = editor.querySelector("ha-form");
+    const names = () => form.schema.map((s) => s.name);
+    assert.equal(form.data.use_own_image, false);
+    assert.ok(!names().includes("image"));
+    assert.equal(form.computeLabel({ name: "use_own_image" }), "Käytä omaa kuvaa");
+
+    editor.setConfig({ type: "x", image: "/local/a.webp" });
+    assert.equal(form.data.use_own_image, true);
+    assert.deepEqual(form.data.image, { default: "/local/a.webp" });
+    const fields = form.schema.find((s) => s.name === "image").schema.map((s) => s.name);
+    assert.deepEqual(fields, ["default", "winter", "spring", "summer", "autumn", "christmas", "easter", "election", "newyear", "mayday", "midsummer", "independence"]);
+
+    const change = (value) => form.dispatchEvent(new CustomEvent("value-changed", { detail: { value } }));
+    change({ type: "x", use_own_image: true, image: { default: "/local/b.webp", winter: "" } });
+    assert.equal(saved.at(-1).image, "/local/b.webp");
+    change({ type: "x", use_own_image: true, image: { default: "", winter: "/local/t.webp" } });
+    assert.deepEqual(saved.at(-1).image, { winter: "/local/t.webp" });
+    change({ type: "x", use_own_image: true, image: { default: "" } });
+    assert.ok(!("image" in saved.at(-1)));
+  }
 });
