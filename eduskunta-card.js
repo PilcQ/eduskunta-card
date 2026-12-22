@@ -8,7 +8,7 @@
  * - custom:eduskunta-tv-card       Eduskunta TV: the live broadcast, or when the next one starts
  */
 
-const CARD_VERSION = "0.10.1";
+const CARD_VERSION = "0.10.2";
 const DOMAIN = "eduskunta";
 
 export const BALLOT_COLORS = {
@@ -1575,7 +1575,7 @@ export function tvModel(l, hass, state, now = new Date(), breakState = null) {
         (a.title || "").toLowerCase().startsWith(t(l, `ch_${a.channel}`).toLowerCase()) ? "" : t(l, `ch_${a.channel}`),
         a.start ? t(l, "live_since", { time: isoTime(hass, a.start) }) : "",
       ].filter(Boolean).join(" · "),
-      poster: httpsOrNull(a.image) || idle,
+      poster: httpsOrNull(a.image),
       stream: httpsOrNull(a.stream_url),
       url: httpsOrNull(a.url),
       recording: null,
@@ -1710,12 +1710,12 @@ class EduskuntaTvCard extends EduskuntaBase {
       return;
     }
     const breakEntity = this._config.show_break !== false ? ents.session_break : undefined;
-    const m = tvModel(l, this._hass, this._state(entity), new Date(), breakEntity ? this._state(breakEntity) : null);
-    if (m.mode !== "live") {
-      const picture = cardPicture(this._config, m.brk?.type);
-      m.poster = picture.image;
-      m.fallback = picture.fallback;
-    }
+    const breakState = breakEntity ? this._state(breakEntity) : null;
+    const m = tvModel(l, this._hass, this._state(entity), new Date(), breakState);
+    // A live broadcast shows its own preview image, if it has one.
+    const picture = cardPicture(this._config, tvBreak(l, this._hass, breakState)?.type);
+    m.poster = (m.mode === "live" && m.poster) || picture.image;
+    m.fallback = picture.fallback;
     // A stream that is playing keeps playing until the broadcast changes.
     if (this._playing && this._playing !== m.stream && this._playing !== m.recording?.stream) this._stop();
     const title = this._config.title ?? t(l, "tv");
