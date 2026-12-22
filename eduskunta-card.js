@@ -8,7 +8,7 @@
  * - custom:eduskunta-tv-card       Eduskunta TV: the live broadcast, or when the next one starts
  */
 
-const CARD_VERSION = "0.9.0";
+const CARD_VERSION = "0.10.0";
 const DOMAIN = "eduskunta";
 
 export const BALLOT_COLORS = {
@@ -998,35 +998,72 @@ export function seasonOf(now = new Date()) {
   return m === 12 || m <= 2 ? "winter" : m <= 5 ? "spring" : m <= 8 ? "summer" : "autumn";
 }
 
-/** The built-in picture for each season, shared with the TV card (spring uses the Easter picture). */
+/** Finnish holiday with a picture of its own: newyear, mayday, midsummer or independence, else null. */
+export function holidayOf(now = new Date()) {
+  const m = now.getMonth() + 1;
+  const d = now.getDate();
+  if ((m === 12 && d === 31) || (m === 1 && d === 1)) return "newyear";
+  if ((m === 4 && d === 30) || (m === 5 && d === 1)) return "mayday";
+  if (m === 12 && d === 6) return "independence";
+  // Midsummer Day is the Saturday between 20 and 26 June; the eve is the Friday before it.
+  const midsummerDay = d + 6 - now.getDay();
+  if (m === 6 && now.getDay() >= 5 && midsummerDay >= 20 && midsummerDay <= 26) return "midsummer";
+  return null;
+}
+
+/** Pictures served by the integration, one per season, break and holiday (also the keys of `image`). */
+const PICTURES = ["winter", "spring", "summer", "autumn", "christmas", "easter", "election", "newyear", "mayday", "midsummer", "independence"];
+const pictureUrl = (key) => `/eduskunta/pictures/${key}.webp?v=${CARD_VERSION}`;
+
+/** The drawn picture for each season (spring uses the Easter one), shown if the photo is missing. */
 const SEASON_ART = { winter: "winter", spring: "easter", summer: "summer", autumn: "autumn" };
 
 function ownImage(url) {
   return typeof url === "string" && /^(https:\/\/|\/local\/)/.test(url) ? url : "";
 }
 
-/**
- * The user's own picture from the `image` option, or "" for the built-in one. `image` is one
- * address, or one per season / break type: the break's own first, then the season's.
- */
-export function ownPicture(image, breakType, now = new Date()) {
-  if (!image || typeof image !== "object") return ownImage(image);
-  const season = seasonOf(now);
-  return ownImage(image[breakType]) || ownImage(image[season]) || ownImage(image[SEASON_ART[season]]);
+/** Own pictures are used when `use_own_image` says so, or when it is not set and `image` is. */
+function usesOwnImage(config) {
+  return config.use_own_image ?? Boolean(config.image);
 }
 
 /**
- * What the chamber card's picture banner shows: { image, art, title, sub, badge: {text, cls} }.
- * During a break the picture is the break's own (as on the TV card), otherwise the season's.
- * `image` in the card config is one address, or one per season / break type.
+ * The picture for today, shared by the chamber and TV cards: { image, art, fallback }.
+ * The holiday's picture comes first, then the break's, then the season's. `image` in the config
+ * is one address, or a map with the same keys and `default` for all the others.
+ */
+export function cardPicture(config, breakType, now = new Date()) {
+  const season = seasonOf(now);
+  const keys = [holidayOf(now), breakType, season];
+  const art = TV_BREAK_SVG[breakType] ? breakType : SEASON_ART[season];
+  let own = "";
+  if (usesOwnImage(config)) {
+    const image = config.image;
+    own = image && typeof image === "object"
+      ? [...keys, SEASON_ART[season], "default"].map((k) => ownImage(image[k])).find(Boolean)
+      : ownImage(image);
+  }
+  return {
+    image: own || pictureUrl(keys.find((k) => PICTURES.includes(k))),
+    art,
+    fallback: TV_BREAK_IMAGES[art],
+  };
+}
+
+/** Style for a picture with another one behind it, seen only if the first cannot be loaded. */
+function pictureStyle(...urls) {
+  const css = urls.filter(Boolean).map((u) => `url("${u.replace(/["\\\n]/g, encodeURIComponent)}")`).join(", ");
+  return esc(`background-image:${css}`);
+}
+
+/**
+ * What the chamber card's picture banner shows:
+ * { image, fallback, art, title, sub, badge: {text, cls} }.
  */
 export function chamberBanner(l, breakState, liveState, config = {}, now = new Date()) {
   const a = breakState?.attributes || {};
   const onBreak = breakState?.state === "on";
-  const season = seasonOf(now);
   const type = a.break_type || "other";
-  const art = onBreak && TV_BREAK_SVG[type] ? type : SEASON_ART[season];
-  const image = ownPicture(config.image, onBreak ? type : null, now) || TV_BREAK_IMAGES[art];
   const sub = onBreak ? t(l, `break_${type}`) : t(l, now.getMonth() < 6 ? "spring_session" : "autumn_session");
   const lv = liveState?.attributes || {};
   let badge;
@@ -1034,7 +1071,7 @@ export function chamberBanner(l, breakState, liveState, config = {}, now = new D
   else if (onBreak) badge = { text: t(l, "break_other"), cls: "break" };
   else if (a.sitting_today) badge = { text: t(l, "badge_plenary"), cls: "ok" };
   else badge = { text: t(l, "in_session"), cls: "ok" };
-  return { image, art, title: config.title ?? t(l, "chamber"), sub, badge };
+  return { ...cardPicture(config, onBreak ? type : null, now), title: config.title ?? t(l, "chamber"), sub, badge };
 }
 
 /**
@@ -1140,8 +1177,7 @@ const STYLE = `
   .banner { position: relative; height: 120px; border-radius: 12px; overflow: hidden;
             background: var(--secondary-background-color); }
   .banner[data-entity] { cursor: pointer; }
-  .banner img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
-                object-position: 50% 28%; display: block; }
+  .banner-image { position: absolute; inset: 0; background: 50% 40% / cover no-repeat; }
   .banner::after { content: ""; position: absolute; inset: 0; pointer-events: none;
                    background: linear-gradient(to top, rgba(0,0,0,0.75) 0%, rgba(0,0,0,0.2) 50%, transparent 100%); }
   .banner-row { position: absolute; left: 0; right: 0; bottom: 0; z-index: 1; padding: 10px 14px;
@@ -1430,7 +1466,7 @@ class EduskuntaChamberCard extends EduskuntaBase {
       this._config.show_banner === false
         ? `<div class="title">${esc(banner.title)}</div>`
         : `<div class="banner"${ents.session_break ? ` data-entity="${esc(ents.session_break)}"` : ""}>
-            <img src="${esc(banner.image)}" alt="" loading="lazy" decoding="async">
+            <div class="banner-image" style="${pictureStyle(banner.image, banner.fallback)}"></div>
             <div class="banner-row">
               <div class="banner-text"><div class="banner-title">${esc(banner.title)}</div><div class="banner-sub">${esc(banner.sub)}</div></div>
               <span class="badge ${banner.badge.cls}"><span class="bdot"></span>${esc(banner.badge.text)}</span>
@@ -1675,7 +1711,11 @@ class EduskuntaTvCard extends EduskuntaBase {
     }
     const breakEntity = this._config.show_break !== false ? ents.session_break : undefined;
     const m = tvModel(l, this._hass, this._state(entity), new Date(), breakEntity ? this._state(breakEntity) : null);
-    if (m.mode !== "live") m.poster = ownPicture(this._config.image, m.brk?.type) || m.poster;
+    if (m.mode !== "live") {
+      const picture = cardPicture(this._config, m.brk?.type);
+      m.poster = picture.image;
+      m.fallback = picture.fallback;
+    }
     // A stream that is playing keeps playing until the broadcast changes.
     if (this._playing && this._playing !== m.stream && this._playing !== m.recording?.stream) this._stop();
     const title = this._config.title ?? t(l, "tv");
@@ -1691,7 +1731,7 @@ class EduskuntaTvCard extends EduskuntaBase {
         : m.mode === "off" ? `<div class="shade"></div><div class="overlay"><div class="when">${esc(m.title)}</div></div>` : "";
       const play = m.stream ? `<button class="play" data-stream="${esc(m.stream)}" aria-label="${esc(t(l, "tv_play"))}">▶</button>` : "";
       this.shadowRoot.innerHTML = `<style>${STYLE}${TV_STYLE}</style><ha-card>
-        <div class="screen" style="background-image:url('${esc(m.poster)}')">${overlay}${badge}<span class="brand">${esc(title)}</span>${play}</div>
+        <div class="screen" style="${pictureStyle(m.poster, m.fallback)}">${overlay}${badge}<span class="brand">${esc(title)}</span>${play}</div>
         <div class="info"></div>
       </ha-card>`;
       this.shadowRoot.querySelector("button.play")?.addEventListener("click", () => this._play(m.stream, m.url, l));
@@ -1744,8 +1784,24 @@ class EduskuntaTvCard extends EduskuntaBase {
   }
 }
 
-function withImageMap(schema) {
-  return schema.map((s) => (s.name === "image" ? { ...s, selector: { object: {} } } : s));
+const IMAGE_KEYS = ["default", ...PICTURES];
+const IMAGE_FIELDS = {
+  name: "image",
+  type: "expandable",
+  expanded: true,
+  schema: IMAGE_KEYS.map((name) => ({ name, selector: { text: {} } })),
+};
+
+/** The editor always edits a map of own pictures; one address for everything is its `default`. */
+function imageToForm(image) {
+  if (image && typeof image === "object") return image;
+  return image ? { default: image } : {};
+}
+
+function imageFromForm(map) {
+  const set = Object.entries(map || {}).filter(([, url]) => url);
+  if (!set.length) return undefined;
+  return set.length === 1 && set[0][0] === "default" ? set[0][1] : Object.fromEntries(set);
 }
 
 class EduskuntaEditor extends HTMLElement {
@@ -1767,23 +1823,105 @@ class EduskuntaEditor extends HTMLElement {
   ];
 
   static labels = {
-    device_id: "Member of parliament (device)",
-    title: "Title",
-    show_distribution: "Show vote distribution",
-    show_committees: "Show committees",
-    show_email: "Show the Ask by email button",
-    show_live: "Show a LIVE chip while the plenary session is on air",
-    show_speeches: "Show the newest speeches (collapsible)",
-    show_initiatives: "Show initiatives and written questions (collapsible)",
-    show_background: "Show background: education, career and links (collapsible)",
-    show_interests: "Show declared interests (collapsible)",
-    show_funding: "Show campaign funding (collapsible)",
-    show_lobbying: "Show lobbying contacts (collapsible)",
-    show_photo: "Show the member's photo",
-    show_roll_call: "Show the latest roll call (present or away and why)",
-    show_groups: "Show group majorities",
-    show_recent: "Show earlier votes (collapsible)",
-    show_session: "Show session status (sitting or on a break)",
+    en: {
+      device_id: "Member of parliament (device)",
+      title: "Title",
+      show_distribution: "Show vote distribution",
+      show_committees: "Show committees",
+      show_email: "Show the Ask by email button",
+      show_live: "Show a LIVE chip while the plenary session is on air",
+      show_speeches: "Show the newest speeches (collapsible)",
+      show_initiatives: "Show initiatives and written questions (collapsible)",
+      show_background: "Show background: education, career and links (collapsible)",
+      show_interests: "Show declared interests (collapsible)",
+      show_funding: "Show campaign funding (collapsible)",
+      show_lobbying: "Show lobbying contacts (collapsible)",
+      show_photo: "Show the member's photo",
+      show_roll_call: "Show the latest roll call (present or away and why)",
+      show_groups: "Show group majorities",
+      show_recent: "Show earlier votes (collapsible)",
+      show_session: "Show session status (sitting or on a break)",
+      use_own_image: "Use your own picture",
+      image: "Own pictures (https:// or /local/ address)",
+      default: "All other times",
+      winter: "Winter",
+      spring: "Spring",
+      summer: "Summer",
+      autumn: "Autumn",
+      christmas: "Christmas break",
+      easter: "Easter break",
+      election: "Election break",
+      newyear: "New Year (31 December–1 January)",
+      mayday: "May Day (30 April–1 May)",
+      midsummer: "Midsummer Eve and Day",
+      independence: "Independence Day (6 December)",
+    },
+    fi: {
+      device_id: "Kansanedustaja (laite)",
+      title: "Otsikko",
+      show_distribution: "Näytä äänestysjakauma",
+      show_committees: "Näytä valiokunnat",
+      show_email: "Näytä Kysy sähköpostilla -painike",
+      show_live: "Näytä SUORA-merkki, kun täysistunto on lähetyksessä",
+      show_speeches: "Näytä uusimmat puheenvuorot (avattava)",
+      show_initiatives: "Näytä aloitteet ja kirjalliset kysymykset (avattava)",
+      show_background: "Näytä tausta: koulutus, ura ja linkit (avattava)",
+      show_interests: "Näytä sidonnaisuudet (avattava)",
+      show_funding: "Näytä vaalirahoitus (avattava)",
+      show_lobbying: "Näytä lobbaustapaamiset (avattava)",
+      show_photo: "Näytä edustajan kuva",
+      show_roll_call: "Näytä viimeisin nimenhuuto (paikalla tai poissa ja syy)",
+      show_groups: "Näytä ryhmien enemmistöt",
+      show_recent: "Näytä aiemmat äänestykset (avattava)",
+      show_session: "Näytä istuntotilanne (istuntokausi tai tauko)",
+      use_own_image: "Käytä omaa kuvaa",
+      image: "Omat kuvat (https://- tai /local/-osoite)",
+      default: "Kaikki muut ajat",
+      winter: "Talvi",
+      spring: "Kevät",
+      summer: "Kesä",
+      autumn: "Syksy",
+      christmas: "Joulutauko",
+      easter: "Pääsiäistauko",
+      election: "Vaalitauko",
+      newyear: "Uusivuosi (31.12.–1.1.)",
+      mayday: "Vappu (30.4.–1.5.)",
+      midsummer: "Juhannusaatto ja juhannuspäivä",
+      independence: "Itsenäisyyspäivä (6.12.)",
+    },
+    sv: {
+      device_id: "Riksdagsledamot (enhet)",
+      title: "Rubrik",
+      show_distribution: "Visa röstfördelning",
+      show_committees: "Visa utskott",
+      show_email: "Visa knappen Fråga per e-post",
+      show_live: "Visa en DIREKT-märkning när plenum sänds",
+      show_speeches: "Visa de senaste anförandena (hopfällbar)",
+      show_initiatives: "Visa motioner och skriftliga spörsmål (hopfällbar)",
+      show_background: "Visa bakgrund: utbildning, karriär och länkar (hopfällbar)",
+      show_interests: "Visa bindningar (hopfällbar)",
+      show_funding: "Visa valfinansiering (hopfällbar)",
+      show_lobbying: "Visa lobbningskontakter (hopfällbar)",
+      show_photo: "Visa ledamotens foto",
+      show_roll_call: "Visa det senaste namnuppropet (närvarande eller frånvarande och varför)",
+      show_groups: "Visa gruppernas majoriteter",
+      show_recent: "Visa tidigare omröstningar (hopfällbar)",
+      show_session: "Visa sessionsläge (session eller uppehåll)",
+      use_own_image: "Använd egen bild",
+      image: "Egna bilder (https://- eller /local/-adress)",
+      default: "Alla andra tider",
+      winter: "Vinter",
+      spring: "Vår",
+      summer: "Sommar",
+      autumn: "Höst",
+      christmas: "Juluppehåll",
+      easter: "Påskuppehåll",
+      election: "Valuppehåll",
+      newyear: "Nyår (31.12–1.1)",
+      mayday: "Första maj (30.4–1.5)",
+      midsummer: "Midsommarafton och midsommardagen",
+      independence: "Självständighetsdagen (6.12)",
+    },
   };
 
   static defaults = { show_photo: true, show_distribution: true, show_committees: true, show_roll_call: true, show_speeches: true, show_initiatives: true, show_background: true, show_interests: true, show_funding: true, show_lobbying: true, show_email: true, show_live: true };
@@ -1801,21 +1939,28 @@ class EduskuntaEditor extends HTMLElement {
   _render() {
     if (!this._hass || !this._config) return;
     const cls = this.constructor;
+    const hasImage = cls.schema.includes(IMAGE_FIELDS);
     if (!this._form) {
       this._form = document.createElement("ha-form");
-      this._form.computeLabel = (s) => cls.labels[s.name] || s.name;
+      this._form.computeLabel = (s) => cls.labels[lang(this._hass)]?.[s.name] || cls.labels.en[s.name] || s.name;
       this._form.addEventListener("value-changed", (ev) => {
-        this.dispatchEvent(
-          new CustomEvent("config-changed", { detail: { config: ev.detail.value }, bubbles: true, composed: true }),
-        );
+        const config = { ...ev.detail.value };
+        if (hasImage) {
+          config.image = imageFromForm(config.image);
+          if (!config.image) delete config.image;
+        }
+        this.dispatchEvent(new CustomEvent("config-changed", { detail: { config }, bubbles: true, composed: true }));
       });
       this.appendChild(this._form);
     }
     this._form.hass = this._hass;
-    // One picture per season is a map, which a text field would overwrite.
-    const perSeason = this._config.image && typeof this._config.image === "object";
-    this._form.schema = perSeason ? (cls.mapSchema ??= withImageMap(cls.schema)) : cls.schema;
-    this._form.data = { ...cls.defaults, ...this._config };
+    const own = usesOwnImage(this._config);
+    this._form.schema = hasImage && !own ? (cls.builtInSchema ??= cls.schema.filter((f) => f !== IMAGE_FIELDS)) : cls.schema;
+    this._form.data = {
+      ...cls.defaults,
+      ...this._config,
+      ...(hasImage ? { use_own_image: own, image: imageToForm(this._config.image) } : {}),
+    };
   }
 }
 
@@ -1823,7 +1968,8 @@ class EduskuntaChamberEditor extends EduskuntaEditor {
   static schema = [
     { name: "title", selector: { text: {} } },
     { name: "show_banner", selector: { boolean: {} } },
-    { name: "image", selector: { text: {} } },
+    { name: "use_own_image", selector: { boolean: {} } },
+    IMAGE_FIELDS,
     { name: "show_session", selector: { boolean: {} } },
     { name: "show_groups", selector: { boolean: {} } },
     { name: "show_recent", selector: { boolean: {} } },
@@ -1834,13 +1980,30 @@ class EduskuntaChamberEditor extends EduskuntaEditor {
   ];
 
   static labels = {
-    ...EduskuntaEditor.labels,
-    show_agenda: "Show the next plenary agenda (collapsible)",
-    show_meetings: "Show upcoming committee meetings (collapsible)",
-    show_speakers: "Show the most active speakers (collapsible)",
-    show_live: "Show live broadcasts from verkkolahetys.eduskunta.fi",
-    show_banner: "Show the seasonal picture of Parliament House at the top",
-    image: "Own banner picture (https:// or /local/ address, optional)",
+    en: {
+      ...EduskuntaEditor.labels.en,
+      show_agenda: "Show the next plenary agenda (collapsible)",
+      show_meetings: "Show upcoming committee meetings (collapsible)",
+      show_speakers: "Show the most active speakers (collapsible)",
+      show_live: "Show live broadcasts from verkkolahetys.eduskunta.fi",
+      show_banner: "Show the seasonal picture of Parliament House at the top",
+    },
+    fi: {
+      ...EduskuntaEditor.labels.fi,
+      show_agenda: "Näytä seuraavan täysistunnon esityslista (avattava)",
+      show_meetings: "Näytä tulevat valiokuntien kokoukset (avattava)",
+      show_speakers: "Näytä aktiivisimmat puhujat (avattava)",
+      show_live: "Näytä suorat lähetykset (verkkolahetys.eduskunta.fi)",
+      show_banner: "Näytä kauden kuva Eduskuntatalosta ylhäällä",
+    },
+    sv: {
+      ...EduskuntaEditor.labels.sv,
+      show_agenda: "Visa nästa plenums dagordning (hopfällbar)",
+      show_meetings: "Visa kommande utskottsmöten (hopfällbar)",
+      show_speakers: "Visa de mest aktiva talarna (hopfällbar)",
+      show_live: "Visa direktsändningar från verkkolahetys.eduskunta.fi",
+      show_banner: "Visa årstidens bild av Riksdagshuset högst upp",
+    },
   };
 
   static defaults = { show_banner: true, show_session: true, show_groups: true, show_recent: true, show_agenda: true, show_meetings: true, show_speakers: true, show_live: true };
@@ -1853,16 +2016,32 @@ class EduskuntaTvEditor extends EduskuntaEditor {
     { name: "show_recording", selector: { boolean: {} } },
     { name: "show_speaker", selector: { boolean: {} } },
     { name: "show_break", selector: { boolean: {} } },
-    { name: "image", selector: { text: {} } },
+    { name: "use_own_image", selector: { boolean: {} } },
+    IMAGE_FIELDS,
   ];
 
   static labels = {
-    ...EduskuntaEditor.labels,
-    autoplay: "Start a live broadcast automatically (muted)",
-    show_recording: "Offer the latest plenary recording when nothing is live",
-    show_speaker: "Show who is speaking now and the item being handled",
-    show_break: "During a session break, show a seasonal picture with the break's dates",
-    image: "Own picture for when nothing is live (https:// or /local/ address, optional)",
+    en: {
+      ...EduskuntaEditor.labels.en,
+      autoplay: "Start a live broadcast automatically (muted)",
+      show_recording: "Offer the latest plenary recording when nothing is live",
+      show_speaker: "Show who is speaking now and the item being handled",
+      show_break: "During a session break, show the break's picture and dates",
+    },
+    fi: {
+      ...EduskuntaEditor.labels.fi,
+      autoplay: "Käynnistä suora lähetys automaattisesti (mykistettynä)",
+      show_recording: "Tarjoa viimeisintä täysistuntotallennetta, kun suoraa lähetystä ei ole",
+      show_speaker: "Näytä, kuka puhuu nyt ja mitä käsitellään",
+      show_break: "Näytä istuntotauolla tauon kuva ja päivämäärät",
+    },
+    sv: {
+      ...EduskuntaEditor.labels.sv,
+      autoplay: "Starta direktsändningen automatiskt (utan ljud)",
+      show_recording: "Erbjud den senaste plenuminspelningen när inget sänds",
+      show_speaker: "Visa vem som talar nu och vilket ärende som behandlas",
+      show_break: "Visa uppehållets bild och datum under sessionsuppehåll",
+    },
   };
 
   static defaults = { autoplay: false, show_recording: true, show_speaker: true, show_break: true };
