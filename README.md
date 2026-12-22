@@ -84,9 +84,9 @@ show_live: true
 ### Eduskunta TV: `custom:eduskunta-tv-card`
 
 <p align="center"><img src="https://raw.githubusercontent.com/PilcQ/eduskunta-card/main/images/tv.png" alt="Eduskunta TV card: live and next broadcast" width="820"></p>
-<p align="center"><sub>Live (left) and off air (right), with example data. In Home Assistant the picture is the broadcast's own preview image.</sub></p>
+<p align="center"><sub>Live (left) and off air (right), with example data. In Home Assistant a live broadcast shows its own preview image when it has one.</sub></p>
 
-- **Live:** the broadcast's picture with a pulsing **SUORA** badge and a big play button. Press it and the plenary session (or question time, or a public committee hearing) plays right in the card, with sound.
+- **Live:** the broadcast's picture (or the [picture](#pictures) of the season or holiday, if the broadcast has none) with a pulsing **SUORA** badge and a big play button. Press it and the plenary session (or question time, or a public committee hearing) plays right in the card, with sound.
 - **Who is speaking now:** under the picture, the MP or minister at the rostrum with their photo, group and when they started, and the agenda item being handled (*Käsittelyssä: Pääluokka 32 … · Ainoa käsittely*). It changes with each speech without interrupting the video. Turn it off with `show_speaker: false`.
 - **Off air:** the [picture](#pictures) of the season or holiday with **Seuraava suora lähetys**, the date and time and a countdown, for example *13 t 4 min kuluttua*, and a button to watch the latest plenary session as a recording.
 - **Session breaks:** while Parliament is on a break the card shows the break's picture, and the break's name, dates and when plenary sessions resume are shown on it, for example *Joulutauko · 19.12.2026–1.2.2027 · Täysistunnot jatkuvat 2.2.2027 (arvio) · vielä 43 pv*. The election break also shows the election day. Turn the break text off with `show_break: false`. A live broadcast during a break (such as a public committee hearing) still plays as usual.

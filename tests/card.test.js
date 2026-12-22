@@ -573,6 +573,22 @@ test("TV card renders a play button for a live stream", () => {
   assert.match(html, /Eduskunta TV/);
 });
 
+test("TV card: a live broadcast without a preview image shows the same picture as off air", () => {
+  const hass = hassFixture();
+  hass.entities["binary_sensor.ek_live"] = reg("binary_sensor.ek_live", "live_broadcast", "ch");
+  const screen = (config, attrs = {}) => {
+    hass.states["binary_sensor.ek_live"] = { state: "on", attributes: { ...liveState().attributes, ...attrs } };
+    const card = document.createElement("eduskunta-tv-card");
+    card.setConfig(config);
+    card.hass = hass;
+    return card.shadowRoot.querySelector(".screen").getAttribute("style");
+  };
+  assert.match(screen({}), /^background-image:url\("\/eduskunta\/pictures\/\w+\.webp/);
+  assert.match(screen({ image: "/local/edk.webp" }), /^background-image:url\("\/local\/edk\.webp"/);
+  // The broadcast's own preview image still comes first.
+  assert.match(screen({}, { image: "https://cdn.videosync.fi/i.jpg" }), /^background-image:url\("https:\/\/cdn\.videosync\.fi\/i\.jpg"/);
+});
+
 test("TV card shows the current speaker and keeps the video when the speaker changes", () => {
   const hass = hassFixture();
   hass.entities["binary_sensor.ek_live"] = reg("binary_sensor.ek_live", "live_broadcast", "ch");
@@ -782,7 +798,9 @@ test("TV card shows the same pictures as the chamber card", () => {
   assert.ok(tvCard({ image: { christmas: "/local/joulu.webp" } }, { brk: xmas }).includes("/local/joulu.webp"));
   assert.ok(tvCard({ image: { christmas: "/local/joulu.webp" }, show_break: false }, { brk: xmas }).includes(today));
   // A live broadcast keeps its own picture.
-  assert.ok(!tvCard({ image: "/local/edk.webp" }, { live: liveState() }).includes("/local/"));
+  const live = liveState();
+  live.attributes.image = "https://cdn.videosync.fi/i.jpg";
+  assert.ok(!tvCard({ image: "/local/edk.webp" }, { live }).includes("/local/"));
 });
 
 test("a picture address cannot break out of the style", () => {
