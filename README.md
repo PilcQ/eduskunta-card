@@ -60,17 +60,7 @@ show_live: true
 
 <p align="center"><img src="https://raw.githubusercontent.com/PilcQ/eduskunta-card/main/images/chamber-banner.png" alt="Chamber card banner during the Christmas, Easter, summer and autumn breaks" width="820"></p>
 
-- **Picture banner** at the top: Parliament House in the picture of the season (winter, spring, summer, autumn) or of the current break (Christmas, Easter, election…), the same pictures as the TV card, drawn into the card so nothing is downloaded. Bottom left **EDUSKUNTA** and the session period or break (*Syysistuntokausi*, *Joulutauko*); bottom right a status badge: **SUORA** while on air, **Täysistunto** on a sitting day, **Istuntotauko** during a break, otherwise **Istuntokausi**. `show_banner: false` gives a plain title instead. Use your own picture with `image: /local/eduskunta.webp`, or one per season or break:
-
-  ```yaml
-  image:
-    winter: /local/eduskunta-talvi.webp
-    spring: /local/eduskunta-kevat.webp
-    summer: /local/eduskunta-kesa.webp
-    autumn: /local/eduskunta-syksy.webp
-    christmas: /local/eduskunta-joulu.webp   # optional, per break type
-  ```
-
+- **Picture banner** at the top: Parliament House in the picture of the season (winter, spring, summer, autumn) or of the current break (Christmas, Easter, election…), the same pictures as the TV card, drawn into the card so nothing is downloaded. Bottom left **EDUSKUNTA** and the session period or break (*Syysistuntokausi*, *Joulutauko*); bottom right a status badge: **SUORA** while on air, **Täysistunto** on a sitting day, **Istuntotauko** during a break, otherwise **Istuntokausi**. `show_banner: false` gives a plain title instead. Use [your own pictures](#your-own-pictures) with `image`: one for all, or one per season or break.
 - **Live broadcast:** while Parliament is on air at verkkolahetys.eduskunta.fi, a red banner with a pulsing **SUORA** badge, what is on (plenary session, question time, a public committee hearing…), when it started and a **Katso** button that opens the stream. Otherwise one quiet line with the next scheduled broadcast. Turn it off with `show_live: false`.
 - Session status pills under the banner: **In session** or **Plenary session today at 10.00** in green, or the break in orange with its dates and days left, for example *Joulutauko 18.12.2026–1.2.2027 · vielä 46 pv*, and the next plenary session (marked as an estimate until its agenda is published).
 - A divider, then **LATEST VOTE · 18.12.2026 12.03** and the result in large type, for example `97 – 84`, with a green **Hyväksytty** or red **Hylätty** pill when the vote's own title says that Yes means approving (final approval of a bill, a confidence vote). When Yes and No are two rival proposals, only the numbers are shown. Below, a Yes / No / Blank / Absent bar.
@@ -113,8 +103,31 @@ autoplay: false          # true starts a live broadcast automatically, muted
 show_recording: true     # offer the latest plenary recording when nothing is live
 show_speaker: true       # who is speaking now and the item being handled
 show_break: true         # seasonal picture and dates during a session break
-image: https://…/my.jpg  # optional: your own picture for when nothing is live
+image: /local/my.webp    # optional: your own picture for when nothing is live
 ```
+
+`image` works the same way in the TV card and the chamber card, so one set of pictures is enough for both: see [Your own pictures](#your-own-pictures).
+
+### Your own pictures
+
+`image` takes one address (`https://…` or `/local/…`), or one per season and break type. Every line is optional:
+
+```yaml
+image:
+  winter: /local/eduskunta/winter.webp        # December–February, and the winter break
+  spring: /local/eduskunta/spring.webp        # March–May
+  summer: /local/eduskunta/summer.webp        # June–August, and the summer break
+  autumn: /local/eduskunta/autumn.webp        # September–November, and the autumn break
+  christmas: /local/eduskunta/christmas.webp  # Christmas break
+  easter: /local/eduskunta/easter.webp        # Easter break
+  election: /local/eduskunta/election.webp    # election break
+```
+
+- During a break the break's own picture is used, then the season's, then the built-in one. Outside breaks it is the season's picture, then the built-in one.
+- In spring, `easter` is also used when there is no `spring` picture.
+- The TV card shows these only when nothing is live. A live broadcast uses its own preview picture.
+- Recommended: 1600 × 900 px (16:9), WebP or JPG, under 300 KB. The TV card shows the whole picture. The chamber card shows only a 120 px high strip from the upper middle, so keep Parliament House there, and keep the bottom calm because text is drawn on it.
+- Files in Home Assistant's `/config/www/` folder have the address `/local/`.
 
 The cards find the integration's entities by themselves, have a visual editor, and open the entity's history when you click a value.
 

@@ -706,3 +706,63 @@ test("chamber card shows no outcome for rival proposals", () => {
   card.hass = hass;
   assert.ok(!card.shadowRoot.innerHTML.includes('class="outcome'));
 });
+
+function tvCard(config, { live = { state: "off", attributes: { next: null } }, brk = { state: "off", attributes: {} } } = {}) {
+  const hass = hassFixture();
+  hass.entities["binary_sensor.ek_live"] = reg("binary_sensor.ek_live", "live_broadcast", "ch");
+  hass.states["binary_sensor.ek_live"] = live;
+  hass.entities["binary_sensor.ek_break"] = reg("binary_sensor.ek_break", "session_break", "ch");
+  hass.states["binary_sensor.ek_break"] = brk;
+  const card = document.createElement("eduskunta-tv-card");
+  card.setConfig(config);
+  card.hass = hass;
+  return card.shadowRoot.innerHTML;
+}
+
+test("own picture: the break's, then the season's, then the built-in", () => {
+  const april = new Date(2027, 3, 1);
+  const map = { spring: "/local/kevat.webp", easter: "/local/paasiainen.webp" };
+  assert.equal(mod.ownPicture(map, "easter", april), "/local/paasiainen.webp");
+  // An ordinary spring day is not Easter.
+  assert.equal(mod.ownPicture(map, null, april), "/local/kevat.webp");
+  assert.equal(mod.ownPicture(map, "election", april), "/local/kevat.webp");
+  assert.equal(mod.ownPicture(map, "other", april), "/local/kevat.webp");
+  // Without a spring picture the Easter one is used, like the built-in pictures.
+  assert.equal(mod.ownPicture({ easter: "/local/p.webp" }, null, april), "/local/p.webp");
+  assert.equal(mod.ownPicture({ summer: "/local/k.webp" }, null, april), "");
+  assert.equal(mod.ownPicture("/local/one.webp", "easter", april), "/local/one.webp");
+  assert.equal(mod.ownPicture({ spring: "javascript:alert(1)" }, null, april), "");
+  assert.equal(mod.ownPicture(undefined, null, april), "");
+});
+
+test("chamber banner: an ordinary spring day uses the own spring picture, not Easter's", () => {
+  const image = { spring: "/local/kevat.webp", easter: "/local/paasiainen.webp" };
+  assert.equal(mod.chamberBanner("fi", { state: "off", attributes: {} }, null, { image }, new Date(2027, 3, 20)).image, "/local/kevat.webp");
+});
+
+test("TV card accepts the same own pictures as the chamber card", () => {
+  const every = Object.fromEntries(["winter", "spring", "summer", "autumn"].map((k) => [k, `/local/${k}.webp`]));
+  const xmas = { state: "on", attributes: { break_type: "christmas", break_start: "2026-12-19" } };
+  const seasonal = `/local/${mod.seasonOf()}.webp`;
+  assert.ok(tvCard({ image: "/local/edk.webp" }).includes("/local/edk.webp"));
+  assert.ok(tvCard({ image: "https://x.fi/a.webp" }).includes("https://x.fi/a.webp"));
+  assert.ok(tvCard({ image: every }).includes(seasonal));
+  assert.ok(tvCard({ image: { ...every, christmas: "/local/joulu.webp" } }, { brk: xmas }).includes("/local/joulu.webp"));
+  assert.ok(tvCard({ image: { ...every, christmas: "/local/joulu.webp" }, show_break: false }, { brk: xmas }).includes(seasonal));
+  // Nothing suitable: the built-in picture stays. A live broadcast keeps its own picture.
+  assert.ok(tvCard({ image: { easter: "nope" } }, { brk: xmas }).includes("data:image/svg+xml"));
+  assert.ok(!tvCard({ image: every }, { live: liveState() }).includes("/local/"));
+});
+
+test("editors keep a picture per season intact", () => {
+  for (const tag of ["eduskunta-tv-card-editor", "eduskunta-chamber-card-editor"]) {
+    const field = (image) => {
+      const editor = document.createElement(tag);
+      editor.setConfig({ image });
+      editor.hass = hassFixture();
+      return editor.querySelector("ha-form").schema.find((s) => s.name === "image").selector;
+    };
+    assert.deepEqual(field("/local/a.webp"), { text: {} });
+    assert.deepEqual(field({ winter: "/local/t.webp" }), { object: {} });
+  }
+});

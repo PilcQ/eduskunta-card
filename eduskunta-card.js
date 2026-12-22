@@ -1006,6 +1006,16 @@ function ownImage(url) {
 }
 
 /**
+ * The user's own picture from the `image` option, or "" for the built-in one. `image` is one
+ * address, or one per season / break type: the break's own first, then the season's.
+ */
+export function ownPicture(image, breakType, now = new Date()) {
+  if (!image || typeof image !== "object") return ownImage(image);
+  const season = seasonOf(now);
+  return ownImage(image[breakType]) || ownImage(image[season]) || ownImage(image[SEASON_ART[season]]);
+}
+
+/**
  * What the chamber card's picture banner shows: { image, art, title, sub, badge: {text, cls} }.
  * During a break the picture is the break's own (as on the TV card), otherwise the season's.
  * `image` in the card config is one address, or one per season / break type.
@@ -1016,10 +1026,7 @@ export function chamberBanner(l, breakState, liveState, config = {}, now = new D
   const season = seasonOf(now);
   const type = a.break_type || "other";
   const art = onBreak && TV_BREAK_SVG[type] ? type : SEASON_ART[season];
-  const own = config.image;
-  const image =
-    (typeof own === "object" && own ? ownImage(own[art]) || ownImage(own[season]) : ownImage(own)) ||
-    TV_BREAK_IMAGES[art];
+  const image = ownPicture(config.image, onBreak ? type : null, now) || TV_BREAK_IMAGES[art];
   const sub = onBreak ? t(l, `break_${type}`) : t(l, now.getMonth() < 6 ? "spring_session" : "autumn_session");
   const lv = liveState?.attributes || {};
   let badge;
@@ -1668,7 +1675,7 @@ class EduskuntaTvCard extends EduskuntaBase {
     }
     const breakEntity = this._config.show_break !== false ? ents.session_break : undefined;
     const m = tvModel(l, this._hass, this._state(entity), new Date(), breakEntity ? this._state(breakEntity) : null);
-    if (m.mode !== "live" && httpsOrNull(this._config.image)) m.poster = this._config.image;
+    if (m.mode !== "live") m.poster = ownPicture(this._config.image, m.brk?.type) || m.poster;
     // A stream that is playing keeps playing until the broadcast changes.
     if (this._playing && this._playing !== m.stream && this._playing !== m.recording?.stream) this._stop();
     const title = this._config.title ?? t(l, "tv");
@@ -1737,6 +1744,10 @@ class EduskuntaTvCard extends EduskuntaBase {
   }
 }
 
+function withImageMap(schema) {
+  return schema.map((s) => (s.name === "image" ? { ...s, selector: { object: {} } } : s));
+}
+
 class EduskuntaEditor extends HTMLElement {
   static schema = [
     { name: "device_id", selector: { device: { integration: DOMAIN } } },
@@ -1801,7 +1812,9 @@ class EduskuntaEditor extends HTMLElement {
       this.appendChild(this._form);
     }
     this._form.hass = this._hass;
-    this._form.schema = cls.schema;
+    // One picture per season is a map, which a text field would overwrite.
+    const perSeason = this._config.image && typeof this._config.image === "object";
+    this._form.schema = perSeason ? (cls.mapSchema ??= withImageMap(cls.schema)) : cls.schema;
     this._form.data = { ...cls.defaults, ...this._config };
   }
 }
@@ -1849,7 +1862,7 @@ class EduskuntaTvEditor extends EduskuntaEditor {
     show_recording: "Offer the latest plenary recording when nothing is live",
     show_speaker: "Show who is speaking now and the item being handled",
     show_break: "During a session break, show a seasonal picture with the break's dates",
-    image: "Own picture for when nothing is live (https address, optional)",
+    image: "Own picture for when nothing is live (https:// or /local/ address, optional)",
   };
 
   static defaults = { autoplay: false, show_recording: true, show_speaker: true, show_break: true };
