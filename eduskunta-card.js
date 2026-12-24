@@ -8,7 +8,7 @@
  * - custom:eduskunta-tv-card       Eduskunta TV: the live broadcast, or when the next one starts
  */
 
-const CARD_VERSION = "0.10.2";
+const CARD_VERSION = "0.10.3";
 const DOMAIN = "eduskunta";
 
 export const BALLOT_COLORS = {
@@ -2047,7 +2047,8 @@ class EduskuntaTvEditor extends EduskuntaEditor {
   static defaults = { autoplay: false, show_recording: true, show_speaker: true, show_break: true };
 }
 
-if (!customElements.get("eduskunta-member-card")) {
+const registerCard = () => {
+  if (customElements.get("eduskunta-member-card")) return;
   customElements.define("eduskunta-member-card", EduskuntaMemberCard);
   customElements.define("eduskunta-chamber-card", EduskuntaChamberCard);
   customElements.define("eduskunta-card-editor", EduskuntaEditor);
@@ -2083,4 +2084,12 @@ if (!customElements.get("eduskunta-member-card")) {
     "color:#fff;background:#003580;font-weight:700",
     "color:#003580;background:#fff",
   );
+};
+
+// Home Assistant swaps window.customElements for its own registry while it starts, and a
+// card defined before that is lost ("Custom element doesn't exist"). So wait for the app.
+if (document.querySelector("home-assistant") && !customElements.get("home-assistant")) {
+  customElements.whenDefined("home-assistant").then(registerCard);
+} else {
+  registerCard();
 }
