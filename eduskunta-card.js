@@ -8,7 +8,7 @@
  * - custom:eduskunta-tv-card       Eduskunta TV: the live broadcast, or when the next one starts
  */
 
-const CARD_VERSION = "0.10.3";
+const CARD_VERSION = "0.10.4";
 const DOMAIN = "eduskunta";
 
 export const BALLOT_COLORS = {
@@ -2062,21 +2062,21 @@ const registerCard = () => {
       name: "Eduskunta: member of parliament",
       description: "Latest vote, attendance, party-line deviations and committees of one MP.",
       preview: true,
-      documentationURL: "https://github.com/PilcQ/eduskunta-card",
+      documentationURL: "https://github.com/PilcQ/ha-eduskunta",
     },
     {
       type: "eduskunta-chamber-card",
       name: "Eduskunta: plenary",
       description: "Latest plenary vote, live broadcast, agenda, committee meetings and active speakers.",
       preview: true,
-      documentationURL: "https://github.com/PilcQ/eduskunta-card",
+      documentationURL: "https://github.com/PilcQ/ha-eduskunta",
     },
     {
       type: "eduskunta-tv-card",
       name: "Eduskunta TV",
       description: "Watch Parliament live in the card, or see when the next live broadcast starts.",
       preview: true,
-      documentationURL: "https://github.com/PilcQ/eduskunta-card",
+      documentationURL: "https://github.com/PilcQ/ha-eduskunta",
     },
   );
   console.info(
