@@ -8,7 +8,7 @@
  * - custom:eduskunta-tv-card       Eduskunta TV: the live broadcast, or when the next one starts
  */
 
-const CARD_VERSION = "0.10.4";
+const CARD_VERSION = "1.0.0";
 const DOMAIN = "eduskunta";
 
 export const BALLOT_COLORS = {
